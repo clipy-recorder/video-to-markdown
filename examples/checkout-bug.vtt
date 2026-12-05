@@ -1,0 +1,10 @@
+WEBVTT
+
+00:00:00.500 --> 00:00:03.500
+First, open the settings page and click Billing.
+
+00:00:04.000 --> 00:00:07.500
+Here the total still shows the old price after I remove the coupon.
+
+00:00:08.000 --> 00:00:11.500
+It should go back to fifty dollars. That's the bug.

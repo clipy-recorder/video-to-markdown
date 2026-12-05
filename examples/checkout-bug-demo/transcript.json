@@ -1,0 +1,22 @@
+{
+  "through_ms": 12000,
+  "engine": "caption file checkout-bug.vtt",
+  "segments": [
+    {
+      "startMs": 500,
+      "endMs": 3500,
+      "text": "First, open the settings page and click Billing."
+    },
+    {
+      "startMs": 4000,
+      "endMs": 7500,
+      "text": "Here the total still shows the old price after I remove the coupon."
+    },
+    {
+      "startMs": 8000,
+      "endMs": 11500,
+      "text": "It should go back to fifty dollars. That's the bug."
+    }
+  ],
+  "gaps": []
+}

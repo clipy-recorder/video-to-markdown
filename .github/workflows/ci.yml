@@ -1,0 +1,130 @@
+# Tests video-to-markdown on macOS, Linux and Windows, runs a real
+# video-to-Markdown conversion with the Clipy CLI, and checks the links.
+# No secrets, read-only token, every action pinned to a full commit SHA.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly, so a change in the Clipy CLI that breaks the conversion shows up
+    # here before a user hits it.
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unix:
+    name: bash (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS ships bash 3.2, so this also keeps the scripts bash-3.2-safe.
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: ShellCheck
+        if: runner.os == 'Linux'
+        run: shellcheck video-to-markdown install.sh tests/*.sh
+      - name: Tool tests
+        run: bash tests/video-to-markdown.test.sh
+      - name: Installer tests
+        run: bash tests/install.test.sh
+
+  windows:
+    name: PowerShell (${{ matrix.shell }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [pwsh, powershell]
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: PSScriptAnalyzer
+        if: matrix.shell == 'pwsh'
+        shell: pwsh
+        run: |
+          $issues = Invoke-ScriptAnalyzer -Path video-to-markdown.ps1, tests/video-to-markdown.test.ps1 -Severity Error, Warning -ExcludeRule PSAvoidUsingWriteHost, PSUseApprovedVerbs, PSUseShouldProcessForStateChangingFunctions, PSReviewUnusedParameter
+          $issues | Format-Table -AutoSize | Out-String | Write-Host
+          if ($issues) { exit 1 }
+      - name: Tool tests
+        run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File tests/video-to-markdown.test.ps1
+
+  end-to-end:
+    name: A real video becomes Markdown
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+      - name: Make a 12-second test video
+        run: |
+          mkdir -p e2e
+          ffmpeg -loglevel error -f lavfi -i "testsrc=duration=12:size=640x360:rate=10" \
+            -f lavfi -i "sine=frequency=440:duration=12" -shortest \
+            -c:v libx264 -pix_fmt yuv420p -c:a aac "e2e/Coupon bug (take 2).mp4"
+      - name: Convert it with the committed caption file
+        working-directory: e2e
+        run: ../video-to-markdown "Coupon bug (take 2).mp4" --transcript ../tests/fixtures/demo.vtt --json | tee result.json
+      - name: The Markdown has the transcript and working screenshot links
+        working-directory: e2e
+        run: |
+          md=coupon-bug-take-2.md
+          test -s "$md"
+          grep -q "the total still shows the old price" "$md"
+          links=$(grep -oE '\]\(coupon-bug-take-2/frames/[^)]+\)' "$md" | sed -E 's/^\]\((.*)\)$/\1/')
+          test -n "$links"
+          for f in $links; do test -s "$f" || { echo "::error::missing frame $f"; exit 1; }; done
+          echo "$(echo "$links" | wc -l) screenshot links, all present"
+      - name: The one-shot pipe form works too
+        working-directory: e2e
+        run: |
+          cat ../video-to-markdown | bash -s -- "Coupon bug (take 2).mp4" --transcript ../tests/fixtures/demo.vtt -o piped.md
+          grep -q "That's the bug" piped.md
+
+  links:
+    name: Check links
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: >-
+            --no-progress
+            --accept 200,206,429
+            --exclude '^https://raw\.githubusercontent\.com/clipy-recorder/(claude-code-screen-recorder|claude-watch-video|codex-screen-recorder|video-to-markdown)/'
+            --exclude '^https://github\.com/clipy-recorder/(claude-code-screen-recorder|claude-watch-video|codex-screen-recorder|video-to-markdown)'
+            --exclude '^https://(www\.)?(x|linkedin|facebook)\.com'
+            --exclude '^https://(www\.)?npmjs\.com/'
+            --exclude '^https://github\.com/[^/]+/[^/]+/issues/new'
+            './**/*.md'
+          fail: true

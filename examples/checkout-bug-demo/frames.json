@@ -1,0 +1,26 @@
+[
+  {
+    "timestampMs": 0,
+    "frameAtMs": 0,
+    "frameTimeMs": 0,
+    "reason": "Overview sample; not a selected key moment or a visual interpretation.",
+    "frame": "frames/000000000000.jpg",
+    "overview": true
+  },
+  {
+    "timestampMs": 6000,
+    "frameAtMs": 6000,
+    "frameTimeMs": 6000,
+    "reason": "Overview sample; not a selected key moment or a visual interpretation.",
+    "frame": "frames/000000006000.jpg",
+    "overview": true
+  },
+  {
+    "timestampMs": 11750,
+    "frameAtMs": 11750,
+    "frameTimeMs": 11750,
+    "reason": "Overview sample; not a selected key moment or a visual interpretation.",
+    "frame": "frames/000000011750.jpg",
+    "overview": true
+  }
+]

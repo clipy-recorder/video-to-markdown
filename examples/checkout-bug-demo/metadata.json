@@ -1,0 +1,26 @@
+{
+  "recording_id": "checkout-bug-demo",
+  "edition": "clipy-cli",
+  "mode": "local",
+  "compiler": "clipy 0.21.0 --local",
+  "mediaType": "video/mp4",
+  "title": "Checkout total is wrong after removing a coupon",
+  "createdAt": "2026-12-05T10:55:09.517Z",
+  "createdAtMs": 1796468109517,
+  "origin": {
+    "kind": "import",
+    "fileName": "checkout-bug.mp4"
+  },
+  "capture": null,
+  "duration_ms": 12000,
+  "transcription": {
+    "engine": "caption file checkout-bug.vtt",
+    "language": null,
+    "failed": null
+  },
+  "planner": {
+    "used": "rules",
+    "model": null,
+    "fallback": null
+  }
+}
