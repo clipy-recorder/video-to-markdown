@@ -121,8 +121,6 @@ jobs:
           args: >-
             --no-progress
             --accept 200,206,429
-            --exclude '^https://raw\.githubusercontent\.com/clipy-recorder/(claude-code-screen-recorder|claude-watch-video|codex-screen-recorder|video-to-markdown)/'
-            --exclude '^https://github\.com/clipy-recorder/(claude-code-screen-recorder|claude-watch-video|codex-screen-recorder|video-to-markdown)'
             --exclude '^https://(www\.)?(x|linkedin|facebook)\.com'
             --exclude '^https://(www\.)?npmjs\.com/'
             --exclude '^https://github\.com/[^/]+/[^/]+/issues/new'
