@@ -201,7 +201,7 @@ Environment:
                     [System.IO.File]::WriteAllText($statusFile, ($st | ConvertTo-Json -Depth 10) + "`n", $utf8)
                 }
             }
-            catch { }
+            catch { Write-Verbose "Could not update status.json: $_" }
         }
 
         # Point relative links at the bundle folder, as seen from the Markdown file.

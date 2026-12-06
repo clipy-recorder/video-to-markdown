@@ -38,7 +38,8 @@ function Invoke-Tool([string]$dir, [string[]]$arguments, [hashtable]$extraEnv = 
     }
     $err = if (Test-Path $errFile) { Get-Content -Raw $errFile } else { '' }
     $logged = @(Get-Content $calls | Where-Object { $_ } | ForEach-Object { $_.Trim() })
-    return @{ Out = $out; Err = [string]$err; Code = $code; Calls = $logged }
+    # Windows PowerShell 5.1 wraps a child's error text at the console width.
+    return @{ Out = $out; Err = ([string]$err -replace '\s+', ' '); Code = $code; Calls = $logged }
 }
 
 function Check([string]$name, [bool]$ok, $r) {
@@ -79,7 +80,7 @@ try {
     Check 'URL import is named after the video title' (Test-Path (Join-Path $u 'how-to-deploy-a-cafe-demo.md')) $r
 
     $r = Invoke-Tool $u @('https://www.loom.com/share/0123456789abcdef0123456789abcdef', '-Title', 'Sprint review', '-Json')
-    $o = $null; try { $o = $r.Out | ConvertFrom-Json } catch { }
+    $o = $null; try { $o = $r.Out | ConvertFrom-Json } catch { $o = $null }
     Check '-Json prints one object with the paths' ($o -and $o.ok -and $o.markdown -like '*sprint-review.md' -and $o.bundle -like '*sprint-review') $r
 
     $n = Join-Path $work 'n'
@@ -93,7 +94,7 @@ try {
     Check 'a failure leaves nothing behind' (@(Get-ChildItem -Force $f).Count -eq 0) $r
 
     $r = Invoke-Tool $f @('https://www.youtube.com/watch?v=abcdefghijk', '-Json') @{ STUB_MODE = 'fail' }
-    $o = $null; try { $o = $r.Out | ConvertFrom-Json } catch { }
+    $o = $null; try { $o = $r.Out | ConvertFrom-Json } catch { $o = $null }
     Check '-Json failure is one object with the code' ($o -and $o.ok -eq $false -and $o.code -eq 'no_captions') $r
 
     $r = Invoke-Tool $f @((Join-Path $d 'missing.mp4'))
