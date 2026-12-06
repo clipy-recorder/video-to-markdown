@@ -8,7 +8,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOOL="$ROOT/video-to-markdown"
-WORK="$(mktemp -d)"
+# Resolve symlinks (macOS /var is /private/var) so paths match what the tool prints.
+WORK="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$WORK"' EXIT
 
 NODE_DIR="$(dirname "$(command -v node)")"

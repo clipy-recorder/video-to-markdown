@@ -24,6 +24,8 @@ function Invoke-Tool([string]$dir, [string[]]$arguments, [hashtable]$extraEnv = 
     $saved = @{ PATH = $env:PATH; CALLS = $env:CALLS }
     foreach ($k in $extraEnv.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
     Push-Location $dir
+    # Windows PowerShell 5.1 turns a native command's stderr into a terminating error under 'Stop'.
+    $ErrorActionPreference = 'Continue'
     try {
         $env:PATH = "$stubs;$nodeDir;$env:SystemRoot\System32;$env:SystemRoot"; $env:CALLS = $calls
         foreach ($k in $extraEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $extraEnv[$k]) }
