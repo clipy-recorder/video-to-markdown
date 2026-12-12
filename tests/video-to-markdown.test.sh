@@ -67,6 +67,7 @@ check "an existing result is refused" '[ "$CODE" -eq 1 ] && grep -q "already exi
 
 run "$D" -- "My Demo (take 2).mp4" -o "My Demo (take 2)" --force
 check "-o without .md gets .md, and --force replaces" '[ "$CODE" -eq 0 ] && [ -f "$D/My Demo (take 2).md" ]'
+check "spaces and parens in bundle path are encoded in Markdown links" 'grep -qF "](My%20Demo%20%28take%202%29/frames/000000006000.jpg)" "$D/My Demo (take 2).md"'
 
 run "$D" -- "My Demo (take 2).mp4" -o my-demo-take-2.md
 check "-o to an existing file is refused before importing" '[ "$CODE" -eq 1 ] && [ ! -s "$CALLS" ]'
@@ -110,10 +111,12 @@ check "CLI warnings are passed on" '[ "$CODE" -eq 0 ] && grep -q "warning: Trans
 
 C="$WORK/c"; mkdir -p "$C/clash"; echo keep >"$C/clash/keep.txt"
 run "$C" -- "$D/My Demo (take 2).mp4" -o clash.md --force
-check "--force never deletes a folder that is not a bundle" '[ "$CODE" -eq 1 ] && [ -f "$C/clash/keep.txt" ]'
+check "--force never deletes a folder that is not a bundle, and fails before importing" '[ "$CODE" -eq 1 ] && [ -f "$C/clash/keep.txt" ] && [ ! -s "$CALLS" ]'
 
 run "$C" -- "$D/missing.mp4"
 check "a missing file is refused" '[ "$CODE" -eq 1 ] && grep -q "no such file" <<<"$ERR" && [ ! -s "$CALLS" ]'
+run "$C" -- "$D/missing.mp4" --json
+check "--json missing file returns JSON error" '[ "$CODE" -eq 1 ] && node -e "const o=JSON.parse(process.argv[1]); if(o.ok!==false||!/no such file/.test(o.error)) process.exit(1)" "$OUT"'
 run "$C" --
 check "no source shows usage, exits 2" '[ "$CODE" -eq 2 ] && grep -q "Usage:" <<<"$ERR"'
 run "$C" -- a.mp4 b.mp4

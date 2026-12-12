@@ -49,7 +49,21 @@ Environment:
 EOF
 }
 
-die() { printf 'video-to-markdown: %s\n' "$*" >&2; exit "${2:-1}"; }
+die() {
+  local msg="$1" code="${2:-1}"
+  if [ "${JSON:-0}" -eq 1 ] && [ "$code" -eq 1 ]; then
+    if command -v node >/dev/null 2>&1; then
+      node -e 'process.stdout.write(JSON.stringify({ok:false,error:process.argv[1]})+"\n")' "$msg"
+    else
+      local esc="${msg//\\/\\\\}"
+      esc="${esc//\"/\\\"}"
+      printf '{"ok":false,"error":"%s"}\n' "$esc"
+    fi
+  else
+    printf 'video-to-markdown: %s\n' "$msg" >&2
+  fi
+  exit "$code"
+}
 
 SOURCE=""
 MD=""
@@ -112,8 +126,20 @@ if [ -n "$MD" ]; then
 else
   PARENT="$(pwd)"
 fi
-mkdir -p "$PARENT"
 [ -z "$BUNDLE" ] || BUNDLE="$(abspath "$BUNDLE")"
+PRE_BUNDLE="$BUNDLE"
+if [ -z "$PRE_BUNDLE" ] && [ -n "$MD" ]; then
+  PRE_BUNDLE="$(dirname "$MD")/$(basename "${MD%.*}")"
+fi
+if [ -n "$PRE_BUNDLE" ] && [ -e "$PRE_BUNDLE" ]; then
+  if [ "$FORCE" -eq 0 ]; then
+    die "$PRE_BUNDLE already exists. Add --force to replace it, or choose another folder with --output."
+  fi
+  if [ ! -f "$PRE_BUNDLE/recording.arec" ]; then
+    die "$PRE_BUNDLE exists and is not a video-to-markdown bundle, so it was left alone. Choose another folder with --output."
+  fi
+fi
+mkdir -p "$PARENT"
 
 # Build in a staging folder next to the result, then move it into place.
 STAGING="$(mktemp -d "$PARENT/.video-to-markdown.XXXXXX")"
@@ -205,9 +231,11 @@ try {
 // Point relative links at the bundle folder, as seen from the Markdown file.
 let rel = path.relative(path.dirname(md), bundle).split(path.sep).join("/");
 if (rel === "") rel = ".";
-const relink = (p) => /^([a-z][a-z0-9+.-]*:|\/|#)/i.test(p) ? p : rel + "/" + p;
+const isExternal = (p) => /^([a-z][a-z0-9+.-]*:|\/|#)/i.test(p);
+const relink = (p) => isExternal(p) ? p : rel + "/" + p;
+const mdHref = (p) => isExternal(p) ? p : relink(p).replace(/ /g, "%20").replace(/\(/g, "%28").replace(/\)/g, "%29");
 const out = arec
-  .replace(/\]\(([^)\s]+)\)/g, (m, p) => "](" + relink(p) + ")")
+  .replace(/\]\(([^)\s]+)\)/g, (m, p) => "](" + mdHref(p) + ")")
   .replace(/("frame_url":\s*")([^"]+)(")/g, (m, a, p, b) => a + relink(p) + b);
 fs.writeFileSync(md, out);
 
