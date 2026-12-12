@@ -74,6 +74,16 @@ try {
     $r = Invoke-Tool $d @('My Demo (take 2).mp4', '-o', 'notes\demo', '-Force')
     Check '-o works and gets .md' ($r.Code -eq 0 -and (Test-Path (Join-Path $d 'notes\demo.md'))) $r
 
+    $r = Invoke-Tool $d @('My Demo (take 2).mp4', '-o', 'My Demo (take 2)', '-Force')
+    $spText = if (Test-Path (Join-Path $d 'My Demo (take 2).md')) { Get-Content -Raw (Join-Path $d 'My Demo (take 2).md') } else { '' }
+    Check 'spaces and parens in bundle path are encoded in Markdown links' ($r.Code -eq 0 -and $spText.Contains('](My%20Demo%20%28take%202%29/frames/000000006000.jpg)')) $r
+
+    $clashDir = Join-Path $d 'clash'
+    New-Item -ItemType Directory -Path $clashDir | Out-Null
+    Set-Content -Path (Join-Path $clashDir 'keep.txt') -Value 'keep'
+    $r = Invoke-Tool $d @('My Demo (take 2).mp4', '-o', 'clash.md', '-Force')
+    Check '-Force never deletes a non-bundle folder and fails before importing' ($r.Code -eq 1 -and (Test-Path (Join-Path $clashDir 'keep.txt')) -and $r.Calls.Count -eq 0) $r
+
     $u = Join-Path $work 'u'
     $r = Invoke-Tool $u @('https://www.youtube.com/watch?v=dQw4w9WgXcQ', '-Language', 'es')
     Check 'URL import uses --output and --language' (($r.Calls -join ' ') -match '--output .* --language es' -and ($r.Calls -join ' ') -notmatch '--local') $r
@@ -99,6 +109,10 @@ try {
 
     $r = Invoke-Tool $f @((Join-Path $d 'missing.mp4'))
     Check 'a missing file is refused' ($r.Code -eq 1 -and $r.Err -match 'no such file' -and $r.Calls.Count -eq 0) $r
+
+    $r = Invoke-Tool $f @((Join-Path $d 'missing.mp4'), '-Json')
+    $o = $null; try { $o = $r.Out | ConvertFrom-Json } catch { $o = $null }
+    Check '-Json missing file returns JSON error' ($r.Code -eq 1 -and $o -and $o.ok -eq $false -and $o.error -match 'no such file') $r
 
     $r = Invoke-Tool $f @('-Version')
     Check '-Version' ($r.Code -eq 0 -and $r.Out -match '^video-to-markdown \d') $r

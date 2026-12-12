@@ -101,8 +101,15 @@ Environment:
         }
     }
     else { $parent = $cwd }
-    New-Item -ItemType Directory -Path $parent -Force | Out-Null
     if ($Output) { $Output = Resolve-Full $Output }
+    $preBundle = if ($Output) { $Output } elseif ($Md) { Join-Path $parent ([System.IO.Path]::GetFileNameWithoutExtension($Md)) } else { '' }
+    if ($preBundle -and (Test-Path -LiteralPath $preBundle)) {
+        if (-not $Force) { return (Fail "$preBundle already exists. Add -Force to replace it, or choose another folder with -Output.") }
+        if (-not (Test-Path -LiteralPath (Join-Path $preBundle 'recording.arec'))) {
+            return (Fail "$preBundle exists and is not a video-to-markdown bundle, so it was left alone. Choose another folder with -Output.")
+        }
+    }
+    New-Item -ItemType Directory -Path $parent -Force | Out-Null
 
     $staging = Join-Path $parent ('.video-to-markdown.' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Path $staging | Out-Null
@@ -209,12 +216,18 @@ Environment:
         $toUri = New-Object System.Uri ($bundle.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar)
         $rel = [System.Uri]::UnescapeDataString($fromUri.MakeRelativeUri($toUri).ToString()).TrimEnd('/')
         if (-not $rel) { $rel = '.' }
+        $isExternal = { param([string]$p) $p -match '^([a-zA-Z][a-zA-Z0-9+.-]*:|/|#)' }
         $relink = {
             param([string]$p)
-            if ($p -match '^([a-zA-Z][a-zA-Z0-9+.-]*:|/|#)') { return $p }
+            if (& $isExternal $p) { return $p }
             return "$rel/$p"
         }
-        $out = [regex]::Replace($arec, '\]\(([^)\s]+)\)', [System.Text.RegularExpressions.MatchEvaluator] { param($m) '](' + (& $relink $m.Groups[1].Value) + ')' })
+        $mdHref = {
+            param([string]$p)
+            if (& $isExternal $p) { return $p }
+            return (& $relink $p).Replace(' ', '%20').Replace('(', '%28').Replace(')', '%29')
+        }
+        $out = [regex]::Replace($arec, '\]\(([^)\s]+)\)', [System.Text.RegularExpressions.MatchEvaluator] { param($m) '](' + (& $mdHref $m.Groups[1].Value) + ')' })
         $out = [regex]::Replace($out, '("frame_url":\s*")([^"]+)(")', [System.Text.RegularExpressions.MatchEvaluator] { param($m) $m.Groups[1].Value + (& $relink $m.Groups[2].Value) + $m.Groups[3].Value })
         [System.IO.File]::WriteAllText($mdPath, $out, $utf8)
 
