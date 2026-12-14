@@ -125,5 +125,33 @@ check "an option without its value exits 2" '[ "$CODE" -eq 2 ]'
 run "$C" -- --version
 check "--version" '[ "$CODE" -eq 0 ] && grep -q "^video-to-markdown [0-9]" <<<"$OUT"'
 
+# Overlapping Markdown/bundle paths are refused before importing.
+O="$WORK/o"
+run "$O" -- "$D/My Demo (take 2).mp4" -o demo.md --output demo.md
+check "Markdown path equal to bundle path exits 2 before importing" '[ "$CODE" -eq 2 ] && grep -q "same path" <<<"$ERR" && [ ! -s "$CALLS" ]'
+check "equal paths create nothing" '[ -z "$(ls -A "$O")" ]'
+run "$O" -- "$D/My Demo (take 2).mp4" -o bundle/demo.md --output bundle
+check "Markdown inside the bundle exits 2 before importing" '[ "$CODE" -eq 2 ] && grep -q "inside the bundle folder" <<<"$ERR" && [ ! -s "$CALLS" ]'
+check "Markdown inside the bundle creates nothing" '[ -z "$(ls -A "$O")" ]'
+run "$O" -- "$D/My Demo (take 2).mp4" -o demo.md --output demo.md/bundle
+check "bundle inside the Markdown path exits 2 before importing" '[ "$CODE" -eq 2 ] && grep -q "inside the Markdown file path" <<<"$ERR" && [ ! -s "$CALLS" ]'
+check "bundle inside the Markdown path creates nothing" '[ -z "$(ls -A "$O")" ]'
+run "$O" -- "$D/My Demo (take 2).mp4" -o demo.md --output demo.md2
+check "a bundle path that only shares a prefix is fine" '[ "$CODE" -eq 0 ] && [ -f "$O/demo.md" ] && [ -f "$O/demo.md2/recording.arec" ]'
+
+O2="$WORK/o2"; mkdir -p "$O2/clash.md" "$O2/clash"; echo arec >"$O2/clash/recording.arec"
+run "$O2" -- "$D/My Demo (take 2).mp4" -o clash.md --force
+check "-o naming an existing folder exits 2 before importing" '[ "$CODE" -eq 2 ] && grep -q "is a folder" <<<"$ERR" && [ ! -s "$CALLS" ]'
+check "--force with -o a folder leaves the old bundle alone" '[ -f "$O2/clash/recording.arec" ]'
+
+# A default Markdown name is only known after the import, so the overlap
+# check runs again there and must fail cleanly, leaving nothing behind.
+O3="$WORK/o3"
+run "$O3" -- "https://www.youtube.com/watch?v=dQw4w9WgXcQ" --output how-to-deploy-a-cafe-demo.md
+check "bundle path equal to the derived Markdown name fails cleanly" '[ "$CODE" -eq 1 ] && grep -q "overlap" <<<"$ERR" && [ -s "$CALLS" ]'
+check "derived-name overlap leaves nothing behind" '[ -z "$(ls -A "$O3")" ]'
+run "$O3" -- "https://www.youtube.com/watch?v=dQw4w9WgXcQ" --output how-to-deploy-a-cafe-demo.md --json
+check "--json derived-name overlap is one error object" 'node -e "const o=JSON.parse(process.argv[1]); if(o.ok!==false||!/overlap/.test(o.error)) process.exit(1)" "$OUT"'
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -102,6 +102,40 @@ try {
 
     $r = Invoke-Tool $f @('-Version')
     Check '-Version' ($r.Code -eq 0 -and $r.Out -match '^video-to-markdown \d') $r
+
+    # Overlapping Markdown/bundle paths are refused before importing.
+    $o = Join-Path $work 'o'
+    $r = Invoke-Tool $o @((Join-Path $d 'My Demo (take 2).mp4'), '-o', 'demo.md', '-Output', 'demo.md')
+    Check 'Markdown path equal to bundle path exits 2 before importing' ($r.Code -eq 2 -and $r.Err -match 'overlap' -and $r.Calls.Count -eq 0) $r
+    Check 'equal paths create nothing' (@(Get-ChildItem -Force $o).Count -eq 0) $r
+    $r = Invoke-Tool $o @((Join-Path $d 'My Demo (take 2).mp4'), '-o', 'bundle\demo.md', '-Output', 'bundle')
+    Check 'Markdown inside the bundle exits 2 before importing' ($r.Code -eq 2 -and $r.Err -match 'overlap' -and $r.Calls.Count -eq 0) $r
+    Check 'Markdown inside the bundle creates nothing' (@(Get-ChildItem -Force $o).Count -eq 0) $r
+    $r = Invoke-Tool $o @((Join-Path $d 'My Demo (take 2).mp4'), '-o', 'demo.md', '-Output', 'demo.md\bundle')
+    Check 'bundle inside the Markdown path exits 2 before importing' ($r.Code -eq 2 -and $r.Err -match 'overlap' -and $r.Calls.Count -eq 0) $r
+    Check 'bundle inside the Markdown path creates nothing' (@(Get-ChildItem -Force $o).Count -eq 0) $r
+    $r = Invoke-Tool $o @((Join-Path $d 'My Demo (take 2).mp4'), '-o', 'DEMO.md', '-Output', 'demo.md')
+    Check 'overlap check is case-insensitive' ($r.Code -eq 2 -and $r.Calls.Count -eq 0) $r
+    $r = Invoke-Tool $o @((Join-Path $d 'My Demo (take 2).mp4'), '-o', 'demo.md', '-Output', 'demo.md2')
+    Check 'a bundle path that only shares a prefix is fine' ($r.Code -eq 0 -and (Test-Path (Join-Path $o 'demo.md2\recording.arec'))) $r
+
+    $o2 = Join-Path $work 'o2'
+    New-Item -ItemType Directory -Path (Join-Path $o2 'clash.md') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $o2 'clash') -Force | Out-Null
+    Set-Content -Path (Join-Path $o2 'clash\recording.arec') -Value 'arec'
+    $r = Invoke-Tool $o2 @((Join-Path $d 'My Demo (take 2).mp4'), '-o', 'clash.md', '-Force')
+    Check '-o naming an existing folder exits 2 before importing' ($r.Code -eq 2 -and $r.Err -match 'is a folder' -and $r.Calls.Count -eq 0) $r
+    Check '-Force with -o a folder leaves the old bundle alone' (Test-Path (Join-Path $o2 'clash\recording.arec')) $r
+
+    # A default Markdown name is only known after the import, so the overlap
+    # check runs again there and must fail cleanly, leaving nothing behind.
+    $o3 = Join-Path $work 'o3'
+    $r = Invoke-Tool $o3 @('https://www.youtube.com/watch?v=dQw4w9WgXcQ', '-Output', 'how-to-deploy-a-cafe-demo.md')
+    Check 'bundle path equal to the derived Markdown name fails cleanly' ($r.Code -eq 1 -and $r.Err -match 'overlap' -and $r.Calls.Count -gt 0) $r
+    Check 'derived-name overlap leaves nothing behind' (@(Get-ChildItem -Force $o3).Count -eq 0) $r
+    $r = Invoke-Tool $o3 @('https://www.youtube.com/watch?v=dQw4w9WgXcQ', '-Output', 'how-to-deploy-a-cafe-demo.md', '-Json')
+    $o3json = $null; try { $o3json = $r.Out | ConvertFrom-Json } catch { $o3json = $null }
+    Check '-Json derived-name overlap is one error object' ($o3json -and $o3json.ok -eq $false -and $o3json.error -match 'overlap') $r
 }
 finally {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue

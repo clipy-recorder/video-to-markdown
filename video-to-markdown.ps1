@@ -92,17 +92,38 @@ Environment:
     $cwd = (Get-Location).ProviderPath
     function Resolve-Full([string]$p) { [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($cwd, $p)) }
 
+    # Windows paths are case-insensitive, so overlap checks are too.
+    function Test-Overlap([string]$a, [string]$b) {
+        $sep = [System.IO.Path]::DirectorySeparatorChar
+        $a = $a.TrimEnd('\', '/'); $b = $b.TrimEnd('\', '/')
+        return ($a.Equals($b, [System.StringComparison]::OrdinalIgnoreCase) -or
+            $a.StartsWith($b + $sep, [System.StringComparison]::OrdinalIgnoreCase) -or
+            $b.StartsWith($a + $sep, [System.StringComparison]::OrdinalIgnoreCase))
+    }
+
     if ($Md) {
         if ($Md -notmatch '\.(md|markdown)$') { $Md = "$Md.md" }
         $Md = Resolve-Full $Md
         $parent = Split-Path -Parent $Md
+        if (Test-Path -LiteralPath $Md -PathType Container) {
+            return (Fail "$Md is a folder, not a file. Choose another name with -o." -exitCode 2)
+        }
         if ((Test-Path -LiteralPath $Md) -and -not $Force) {
             return (Fail "$Md already exists. Add -Force to replace it, or choose another name with -o.")
         }
     }
     else { $parent = $cwd }
-    New-Item -ItemType Directory -Path $parent -Force | Out-Null
     if ($Output) { $Output = Resolve-Full $Output }
+
+    # The Markdown file and the bundle folder must not overlap: equal paths,
+    # or one inside the other, would move the bundle onto the Markdown path
+    # (or the other way round) and fail only after importing. When both are
+    # given, say so now; a default Markdown name is only known after the
+    # import, so the check is repeated below before anything is moved.
+    if ($Md -and $Output -and (Test-Overlap $Md $Output)) {
+        return (Fail "the Markdown file and the bundle folder overlap: $Md and $Output. Choose different paths with -o and -Output." -exitCode 2)
+    }
+    New-Item -ItemType Directory -Path $parent -Force | Out-Null
 
     $staging = Join-Path $parent ('.video-to-markdown.' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Path $staging | Out-Null
@@ -177,6 +198,14 @@ Environment:
         $mdPath = if ($Md) { $Md } else { Join-Path $parent "$slug.md" }
         $bundle = if ($Output) { $Output } else { Join-Path (Split-Path -Parent $mdPath) ([System.IO.Path]::GetFileNameWithoutExtension($mdPath)) }
 
+        # A default Markdown name is only known now, so repeat the overlap
+        # check before anything is deleted or moved into place.
+        if (Test-Overlap $mdPath $bundle) {
+            return (Fail "the Markdown file and the bundle folder overlap: $mdPath and $bundle. Choose different paths with -o and -Output.")
+        }
+        if (Test-Path -LiteralPath $mdPath -PathType Container) {
+            return (Fail "$mdPath is a folder, not a file. Choose another name with -o.")
+        }
         if ((Test-Path -LiteralPath $mdPath) -and -not $Force) {
             return (Fail "$mdPath already exists. Add -Force to replace it, or choose another name with -o.")
         }
