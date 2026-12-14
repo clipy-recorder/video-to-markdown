@@ -106,14 +106,34 @@ if [ -n "$MD" ]; then
   case "$MD" in *.md | *.markdown) ;; *) MD="$MD.md" ;; esac
   MD="$(abspath "$MD")"
   PARENT="$(dirname "$MD")"
+  if [ -d "$MD" ]; then
+    die "$MD is a folder, not a file. Choose another name with -o." 2
+  fi
   if [ -e "$MD" ] && [ "$FORCE" -eq 0 ]; then
     die "$MD already exists. Add --force to replace it, or choose another name with -o."
   fi
 else
   PARENT="$(pwd)"
 fi
-mkdir -p "$PARENT"
 [ -z "$BUNDLE" ] || BUNDLE="$(abspath "$BUNDLE")"
+
+# The Markdown file and the bundle folder must not overlap: equal paths, or
+# one inside the other, would move the bundle onto the Markdown path (or the
+# other way round) and fail only after importing. When both are given, say so
+# now; a default Markdown name is only known after the import, so the Node
+# program below repeats this check before moving or deleting anything.
+if [ -n "$MD" ] && [ -n "$BUNDLE" ]; then
+  case "$MD/" in
+    "$BUNDLE"/?*) die "the Markdown file $MD is inside the bundle folder $BUNDLE. Choose different paths with -o and --output." 2 ;;
+  esac
+  case "$BUNDLE/" in
+    "$MD"/?*) die "the bundle folder $BUNDLE is inside the Markdown file path $MD. Choose different paths with -o and --output." 2 ;;
+  esac
+  if [ "$MD" = "$BUNDLE" ]; then
+    die "the Markdown file and the bundle folder are the same path: $MD. Choose different paths with -o and --output." 2
+  fi
+fi
+mkdir -p "$PARENT"
 
 # Build in a staging folder next to the result, then move it into place.
 STAGING="$(mktemp -d "$PARENT/.video-to-markdown.XXXXXX")"
@@ -181,6 +201,11 @@ const slug = slugify(title) || slugify(fromSource()) || "video";
 
 const md = md0 || path.join(parent, slug + ".md");
 const bundle = bundle0 || path.join(path.dirname(md), path.basename(md).replace(/\.(md|markdown)$/, ""));
+// A default Markdown name is only known now, so repeat the overlap check
+// from the shell layer before anything is deleted or moved into place.
+const overlaps = (a, b) => a === b || a.startsWith(b + path.sep) || b.startsWith(a + path.sep);
+if (overlaps(md, bundle)) fail("the Markdown file and the bundle folder overlap: " + md + " and " + bundle + ". Choose different paths with -o and --output.");
+if (fs.existsSync(md) && fs.statSync(md).isDirectory()) fail(md + " is a folder, not a file. Choose another name with -o.");
 const isOurs = (dir) => fs.existsSync(path.join(dir, "recording.arec"));
 if (fs.existsSync(md) && force !== "1") fail(md + " already exists. Add --force to replace it, or choose another name with -o.");
 if (fs.existsSync(bundle)) {
