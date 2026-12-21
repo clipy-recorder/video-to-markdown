@@ -102,6 +102,8 @@ try {
 
     $r = Invoke-Tool $f @('-Version')
     Check '-Version' ($r.Code -eq 0 -and $r.Out -match '^video-to-markdown \d') $r
+    $r = Invoke-Tool $f @((Join-Path $d 'My Demo (take 2).mp4'), '-Transcript', (Join-Path $d 'missing.vtt'))
+    Check 'a missing transcript file is refused' ($r.Code -eq 1 -and $r.Err -match 'no such caption file' -and $r.Calls.Count -eq 0) $r
 }
 finally {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
