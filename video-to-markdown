@@ -123,7 +123,10 @@ fi
 # The index of a playlist starts with this line, so a later run knows the file is
 # its own and may update it. The playlist's id follows.
 INDEX_MARKER="<!-- video-to-markdown playlist:"
-is_index() { [ -f "$1" ] && head -n 1 "$1" | grep -qF -- "$INDEX_MARKER"; }
+is_index() {
+  [ -f "$1" ] || return 1
+  case "$(head -n 1 "$1")" in "$INDEX_MARKER"*) ;; *) return 1 ;; esac
+}
 
 abspath() { node -e 'process.stdout.write(require("path").resolve(process.argv[1]))' "$1"; }
 

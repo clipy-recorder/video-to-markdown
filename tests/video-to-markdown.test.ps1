@@ -79,6 +79,24 @@ try {
     Check 'URL import uses --output and --language' (($r.Calls -join ' ') -match '--output .* --language es' -and ($r.Calls -join ' ') -notmatch '--local') $r
     Check 'URL import is named after the video title' (Test-Path (Join-Path $u 'how-to-deploy-a-cafe-demo.md')) $r
 
+    # The stub npx is a .cmd file, like the real one can be. cmd.exe would cut the
+    # command at an unquoted &, so the options after the link would be lost too.
+    $amp = Join-Path $work 'amp'
+    $links = [ordered]@{
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLtest123&t=30s'      = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+        'https://www.youtube.com/watch?app=desktop&v=dQw4w9WgXcQ'               = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+        'https://youtu.be/dQw4w9WgXcQ?si=abc&t=30'                              = 'https://youtu.be/dQw4w9WgXcQ?si=abc'
+        'https://www.loom.com/share/0123456789abcdef0123456789abcdef?sid=a&t=3' = 'https://www.loom.com/share/0123456789abcdef0123456789abcdef?sid=a'
+    }
+    foreach ($link in $links.Keys) {
+        $r = Invoke-Tool $amp @($link, '-Force')
+        Check "the & in a link does not cut the command: $link" ($r.Code -eq 0 -and $r.Calls.Count -eq 1 -and $r.Calls[0].Contains("import $($links[$link]) --json --output ")) $r
+    }
+    $r = Invoke-Tool $amp @('https://www.youtube.com/playlist?si=abc&list=PLtest123&index=2') @{ STUB_MODE = 'playlist' }
+    Check 'the & in a playlist link does not cut the command' ($r.Code -eq 0 -and $r.Calls.Count -eq 1 -and $r.Calls[0].Contains('import https://www.youtube.com/playlist?list=PLtest123 --json --output ')) $r
+    $r = Invoke-Tool $amp @('https://www.youtube.com/watch?v=dQw4w9WgXcQ', '-L', 'es', '-Force')
+    Check '-L is still short for -Language' ($r.Code -eq 0 -and ($r.Calls -join ' ') -match '--language es') $r
+
     $r = Invoke-Tool $u @('https://www.loom.com/share/0123456789abcdef0123456789abcdef', '-Title', 'Sprint review', '-Json')
     $o = $null; try { $o = $r.Out | ConvertFrom-Json } catch { $o = $null }
     Check '-Json prints one object with the paths' ($o -and $o.ok -and $o.markdown -like '*sprint-review.md' -and $o.bundle -like '*sprint-review') $r

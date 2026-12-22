@@ -20,7 +20,7 @@ param(
     [Alias('o')][string]$Md = '',
     [string]$Output = '',
     [string]$Title = '',
-    [string]$Language = '',
+    [Alias('l')][string]$Language = '', # -L was short for it before -Limit existed
     [string]$Transcript = '',
     [switch]$Playlist,
     [string]$Limit = '',
@@ -109,9 +109,14 @@ Environment:
         if (-not $isPlaylist) { return (Fail '-Limit only applies to a YouTube playlist' -exitCode 2) }
         if ($Limit -notmatch '^[1-9][0-9]*$') { return (Fail "-Limit needs a whole number above 0 (got '$Limit')" -exitCode 2) }
     }
-    # Name the playlist by its id alone: npx can be a .cmd file, and cmd.exe would
-    # read the & of a longer link as the start of another command.
-    if ($isPlaylist -and $Source -match '[?&]list=([\w-]+)') { $Source = "https://www.youtube.com/playlist?list=$($Matches[1])" }
+    # npx can be a .cmd file, and cmd.exe would read the & of a link as the start of
+    # another command. Keep only the part that names the playlist or the video.
+    if ($isPlaylist -and $Source -match '^https?://([^/]+\.)?youtu(be\.com|\.be)/.*[?&]list=([\w-]+)') {
+        $Source = "https://www.youtube.com/playlist?list=$($Matches[3])"
+    }
+    elseif ($isUrl -and $Source.Contains('&')) {
+        $Source = if ($Source -match '^([^?]+)\?(?:.*&)?(v=[\w-]+)') { "$($Matches[1])?$($Matches[2])" } else { $Source.Split('&')[0] }
+    }
     if ($Transcript -and -not (Test-Path -LiteralPath $Transcript -PathType Leaf)) { return (Fail "no such caption file: $Transcript") }
 
     $cwd = (Get-Location).ProviderPath
@@ -131,7 +136,7 @@ Environment:
         if ($Md -notmatch '\.(md|markdown)$') { $Md = "$Md.md" }
         $Md = Resolve-Full $Md
         $parent = Split-Path -Parent $Md
-        $isIndex = $isPlaylist -and (Test-Path -LiteralPath $Md -PathType Leaf) -and (Get-FirstLine $Md).Contains($indexMarker)
+        $isIndex = $isPlaylist -and (Test-Path -LiteralPath $Md -PathType Leaf) -and (Get-FirstLine $Md).StartsWith($indexMarker, [System.StringComparison]::Ordinal)
         if ((Test-Path -LiteralPath $Md) -and -not $Force -and -not $isIndex) {
             return (Fail "$Md already exists. Add -Force to replace it, or choose another name with -o.")
         }
