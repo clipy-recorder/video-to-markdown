@@ -3,7 +3,8 @@
 // It logs its arguments to $CALLS and imitates the CLI's real behaviour:
 //   --local file import  -> writes the bundle at --out, prints {ok, local, arec, dir, ...}
 //   URL import           -> writes <--output>/clipy-context-<hash>, prints {ok, bundlePath, contextPath, title, ...}
-// STUB_MODE changes the outcome: fail | empty | garbage | no-arec | warn.
+// STUB_MODE changes the outcome: fail | empty | garbage | no-arec | warn | hindi (title) |
+// no-gaps (nothing to screenshot) | frames-fail (--frame-at fails).
 const fs = require("fs");
 const path = require("path");
 
@@ -20,6 +21,11 @@ if (mode === "empty") process.exit(1);
 if (mode === "garbage") { process.stdout.write("Segmentation fault\n"); process.exit(1); }
 if (mode === "fail") {
   out({ ok: false, code: "no_captions", error: "this video has no usable captions.", remediation: "Supply your own: --transcript <file.vtt>", partial: null });
+  process.exit(1);
+}
+
+if (mode === "frames-fail" && args.includes("--frame-at")) {
+  out({ ok: false, code: "rate_limited", error: "YouTube is limiting requests." });
   process.exit(1);
 }
 
@@ -53,11 +59,21 @@ if (args.includes("--local")) {
   const parent = flag("--output") || process.cwd();
   const bundlePath = path.join(parent, "clipy-context-77b8381b");
   fs.mkdirSync(bundlePath, { recursive: true });
-  const videoTitle = title || "How to Deploy: A Café Demo";
+  const videoTitle = title || (mode === "hindi" ? "पाइथन भाग 1" : "How to Deploy: A Café Demo");
   if (mode !== "no-arec") fs.writeFileSync(path.join(bundlePath, "recording.arec"), arec(videoTitle));
+  // The moments where the speaker points at something the words do not say.
+  const gaps = mode === "no-gaps" ? [] : [{ timestampMs: 6400 }, { timestampMs: 65682 }];
+  const canonicalUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+  fs.writeFileSync(path.join(bundlePath, "manifest.json"), JSON.stringify({ source: { canonicalUrl }, sufficiency: { gaps } }));
+  const cut = args.includes("--frame-at");
+  if (cut) {
+    fs.mkdirSync(path.join(bundlePath, "frames"), { recursive: true });
+    fs.writeFileSync(path.join(bundlePath, "frames", "000000.jpg"), "jpg");
+    fs.appendFileSync(path.join(bundlePath, "recording.arec"), "\n- [01:05] `frames/000000.jpg`\n\n![frame at 01:05](frames/000000.jpg)\n");
+  }
   fs.writeFileSync(path.join(bundlePath, "transcript.json"), "{}\n");
   out({
     ok: true, bundlePath, contextPath: path.join(bundlePath, "recording.arec"), title: videoTitle,
-    profile: "transcript", classification: null, frames: 0, warnings: [],
+    profile: "transcript", classification: null, frames: cut ? 1 : 0, warnings: [],
   });
 }
