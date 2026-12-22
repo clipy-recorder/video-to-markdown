@@ -4,7 +4,7 @@
 //   --local file import  -> writes the bundle at --out, prints {ok, local, arec, dir, ...}
 //   URL import           -> writes <--output>/clipy-context-<hash>, prints {ok, bundlePath, contextPath, title, ...}
 // STUB_MODE changes the outcome: fail | empty | garbage | no-arec | warn | hindi (title) |
-// no-gaps (nothing to screenshot) | frames-fail (--frame-at fails) | no-ffmpeg.
+// no-gaps (nothing to screenshot) | frames-fail (--frame-at fails).
 const fs = require("fs");
 const path = require("path");
 
@@ -65,7 +65,7 @@ if (args.includes("--local")) {
   const gaps = mode === "no-gaps" ? [] : [{ timestampMs: 6400 }, { timestampMs: 65682 }];
   const canonicalUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
   fs.writeFileSync(path.join(bundlePath, "manifest.json"), JSON.stringify({ source: { canonicalUrl }, sufficiency: { gaps } }));
-  const cut = args.includes("--frame-at") && mode !== "no-ffmpeg";
+  const cut = args.includes("--frame-at");
   if (cut) {
     fs.mkdirSync(path.join(bundlePath, "frames"), { recursive: true });
     fs.writeFileSync(path.join(bundlePath, "frames", "000000.jpg"), "jpg");
@@ -74,7 +74,6 @@ if (args.includes("--local")) {
   fs.writeFileSync(path.join(bundlePath, "transcript.json"), "{}\n");
   out({
     ok: true, bundlePath, contextPath: path.join(bundlePath, "recording.arec"), title: videoTitle,
-    profile: "transcript", classification: null, frames: cut ? 1 : 0,
-    warnings: args.includes("--frame-at") && !cut ? [{ code: "ffmpeg_missing", error: "ffmpeg is needed.", remediation: "brew install ffmpeg" }] : [],
+    profile: "transcript", classification: null, frames: cut ? 1 : 0, warnings: [],
   });
 }

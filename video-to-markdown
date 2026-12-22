@@ -197,8 +197,8 @@ const isUrl = /^https?:\/\//i.test(source);
 const heading = (arec.match(/^# (.+)$/m) || [])[1];
 const title = title0 || (isUrl ? r.title || heading || "" : "");
 // Letters and digits of any language stay; only a to z lose their accents (é to e).
-const slugify = (s) => [...s.normalize("NFKD").toLowerCase().replace(/(?<=[a-z])[\u0300-\u036f]+/g, "").replace(/[\u200c\u200d]/g, "").normalize("NFC")
-  .replace(/\.(mp4|mov|m4v|webm|mkv|avi)$/, "").replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "")].slice(0, 60).join("").replace(/-+$/, "");
+const slugify = (s) => s.normalize("NFKD").toLowerCase().replace(/(?<=[a-z])[\u0300-\u036f]+/g, "").normalize("NFC")
+  .replace(/\.(mp4|mov|m4v|webm|mkv|avi)$/, "").replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "");
 const fromSource = () => {
   const yt = source.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{6,})/);
   if (yt) return "youtube-" + yt[1];
@@ -238,7 +238,10 @@ const relink = (p) => /^([a-z][a-z0-9+.-]*:|\/|#)/i.test(p) ? p : rel + "/" + p;
 // Under each frame of a YouTube video, link to that moment of the video.
 let video = "";
 try { video = JSON.parse(fs.readFileSync(path.join(bundle, "manifest.json"), "utf8")).source.canonicalUrl; } catch { /* a video file: nothing to link to */ }
-const watchLink = (line, time) => video ? line + "\n[Watch from " + time + "](" + video + "&t=" + time.split(":").reduce((sum, n) => sum * 60 + Number(n), 0) + "s)" : line;
+const watchLink = (line, time) => {
+  const seconds = time.split(":").reduce((sum, n) => sum * 60 + Number(n), 0);
+  return video ? line + "\n[Watch from " + time + "](" + video + "&t=" + seconds + "s)" : line;
+};
 const out = arec
   .replace(/^!\[frame at ([\d:]+)\].*$/gm, watchLink)
   .replace(/\x60frames\//g, "\x60" + rel + "/frames/")
@@ -247,7 +250,7 @@ const out = arec
 fs.writeFileSync(md, out);
 
 const frames = fs.existsSync(path.join(bundle, "frames")) ? fs.readdirSync(path.join(bundle, "frames")).filter((f) => /\.(jpe?g|png|webp)$/i.test(f)).length : 0;
-const warnings = (r.warnings || []).map((w) => (typeof w === "string" ? w : (w.error || JSON.stringify(w)) + (w.code === "ffmpeg_missing" ? " Install it with: " + w.remediation : "")));
+const warnings = (r.warnings || []).map((w) => (typeof w === "string" ? w : w.error || JSON.stringify(w)));
 if (process.env.SCREENSHOT_WARNING) warnings.push(process.env.SCREENSHOT_WARNING);
 if (json === "1") {
   process.stdout.write(JSON.stringify({ ok: true, markdown: md, bundle, title: title || null, frames, warnings }) + "\n");

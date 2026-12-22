@@ -114,8 +114,6 @@ try {
     $r = Invoke-Tool $s @($yt, '-Screenshots', '-o', 'kept.md', '-Json') @{ STUB_MODE = 'frames-fail' }
     $o = $null; try { $o = $r.Out | ConvertFrom-Json } catch { $o = $null }
     Check 'if the screenshots fail, the transcript is kept' ($o -and $o.ok -and $o.frames -eq 0 -and "$($o.warnings)" -match 'could not be added' -and (Test-Path (Join-Path $s 'kept.md'))) $r
-    $r = Invoke-Tool $s @($yt, '-Screenshots', '-o', 'ff.md') @{ STUB_MODE = 'no-ffmpeg' }
-    Check 'a missing ffmpeg says how to install it' ($r.Code -eq 0 -and $r.Err -match 'Install it with: brew install ffmpeg') $r
     $r = Invoke-Tool $s @('https://www.loom.com/share/0123456789abcdef0123456789abcdef', '-Screenshots')
     Check '-Screenshots with a Loom link exits 2' ($r.Code -eq 2 -and $r.Calls.Count -eq 0) $r
     $r = Invoke-Tool $s @((Join-Path $d 'My Demo (take 2).mp4'), '-Screenshots', '-o', 'file.md')

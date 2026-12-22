@@ -185,7 +185,7 @@ Environment:
 
         # Letters and digits of any language stay; only a to z lose their accents.
         function ConvertTo-Slug([string]$s) {
-            $t = $s.Normalize([System.Text.NormalizationForm]::FormKD).ToLowerInvariant() -replace '(?<=[a-z])[\u0300-\u036f]+', '' -replace '[\u200c\u200d]', ''
+            $t = $s.Normalize([System.Text.NormalizationForm]::FormKD).ToLowerInvariant() -replace '(?<=[a-z])[\u0300-\u036f]+', ''
             $t = $t.Normalize() -replace '\.(mp4|mov|m4v|webm|mkv|avi)$', ''
             $t = ($t -replace '[^\p{L}\p{M}\p{N}]+', '-').Trim('-')
             if ($t.Length -gt 60) { $t = $t.Substring(0, 60).TrimEnd('-') }
@@ -261,8 +261,7 @@ Environment:
         $framesDir = Join-Path $bundle 'frames'
         $frames = if (Test-Path -LiteralPath $framesDir) { @(Get-ChildItem -LiteralPath $framesDir -File | Where-Object { $_.Extension -match '^\.(jpe?g|png|webp)$' }).Count } else { 0 }
         $warnings = @()
-        if ($r.warnings) { foreach ($w in $r.warnings) { $warnings += $(if ($w -is [string]) { $w } elseif ($w.code -eq 'ffmpeg_missing') { "$($w.error) Install it with: $($w.remediation)" } elseif ($w.error) { [string]$w.error } else { ($w | ConvertTo-Json -Compress) }) } }
-
+        if ($r.warnings) { foreach ($w in $r.warnings) { $warnings += $(if ($w -is [string]) { $w } elseif ($w.error) { [string]$w.error } else { ($w | ConvertTo-Json -Compress) }) } }
         if ($screenshotWarning) { $warnings += $screenshotWarning }
 
         if ($Json) {

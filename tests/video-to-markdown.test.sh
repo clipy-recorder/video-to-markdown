@@ -137,8 +137,6 @@ run "$S" STUB_MODE=no-gaps -- "$YT" --screenshots -o none.md
 check "no such moment: transcript only, and it says so" '[ "$CODE" -eq 0 ] && [ "$(wc -l <"$CALLS")" -eq 1 ] && grep -q "warning: no moment" <<<"$ERR" && [ -f "$S/none.md" ]'
 run "$S" STUB_MODE=frames-fail -- "$YT" --screenshots -o kept.md --json
 check "if the screenshots fail, the transcript is kept" 'node -e "const o=JSON.parse(process.argv[1]); if(!o.ok||o.frames!==0||!/could not be added/.test(o.warnings[0])) process.exit(1)" "$OUT" && [ -f "$S/kept.md" ]'
-run "$S" STUB_MODE=no-ffmpeg -- "$YT" --screenshots -o ff.md
-check "a missing ffmpeg says how to install it" '[ "$CODE" -eq 0 ] && grep -q "Install it with: brew install ffmpeg" <<<"$ERR"'
 run "$S" -- "https://www.loom.com/share/0123456789abcdef0123456789abcdef" --screenshots
 check "--screenshots with a Loom link exits 2" '[ "$CODE" -eq 2 ] && [ ! -s "$CALLS" ]'
 run "$S" -- "$D/demo.vtt" --screenshots -o file.md
