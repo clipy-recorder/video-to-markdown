@@ -125,5 +125,30 @@ check "an option without its value exits 2" '[ "$CODE" -eq 2 ]'
 run "$C" -- --version
 check "--version" '[ "$CODE" -eq 0 ] && grep -q "^video-to-markdown [0-9]" <<<"$OUT"'
 
+# --screenshots imports a YouTube video twice: once to find the moments, once to cut them.
+S="$WORK/s"; YT="https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+run "$S" -- "$YT" --screenshots -o demo.md
+check "--screenshots cuts a frame at each moment that needs one" '[ "$CODE" -eq 0 ] && [ "$(wc -l <"$CALLS")" -eq 2 ] && tail -n 1 "$CALLS" | grep -q -- "--frame-at 6,65$" && grep -q "1 screenshot)" <<<"$ERR"'
+check "a screenshot is shown, with a link to that moment" 'grep -A1 -xF "![frame at 01:05](demo/frames/000000.jpg)" "$S/demo.md" | grep -qxF "[Watch from 01:05](https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=65s)"'
+check "the list of frames points into the bundle" 'grep -qF "\`demo/frames/000000.jpg\`" "$S/demo.md"'
+run "$S" -- "$YT" -o plain.md
+check "without --screenshots nothing changes" '[ "$(wc -l <"$CALLS")" -eq 1 ] && ! grep -q "Watch from" "$S/plain.md"'
+run "$S" STUB_MODE=no-gaps -- "$YT" --screenshots -o none.md
+check "no such moment: transcript only, and it says so" '[ "$CODE" -eq 0 ] && [ "$(wc -l <"$CALLS")" -eq 1 ] && grep -q "warning: no moment" <<<"$ERR" && [ -f "$S/none.md" ]'
+run "$S" STUB_MODE=frames-fail -- "$YT" --screenshots -o kept.md --json
+check "if the screenshots fail, the transcript is kept" 'node -e "const o=JSON.parse(process.argv[1]); if(!o.ok||o.frames!==0||!/could not be added/.test(o.warnings[0])) process.exit(1)" "$OUT" && [ -f "$S/kept.md" ]'
+run "$S" STUB_MODE=no-ffmpeg -- "$YT" --screenshots -o ff.md
+check "a missing ffmpeg says how to install it" '[ "$CODE" -eq 0 ] && grep -q "Install it with: brew install ffmpeg" <<<"$ERR"'
+run "$S" -- "https://www.loom.com/share/0123456789abcdef0123456789abcdef" --screenshots
+check "--screenshots with a Loom link exits 2" '[ "$CODE" -eq 2 ] && [ ! -s "$CALLS" ]'
+run "$S" -- "$D/demo.vtt" --screenshots -o file.md
+check "a video file has screenshots anyway: one import" '[ "$CODE" -eq 0 ] && [ "$(wc -l <"$CALLS")" -eq 1 ]'
+
+H="$WORK/h"; mkdir -p "$H"; echo video >"$H/मीटिंग.mp4"
+run "$H" -- "मीटिंग.mp4"
+check "a Hindi file name is kept" '[ "$CODE" -eq 0 ] && [ -f "$H/मीटिंग.md" ] && grep -qF "](मीटिंग/frames/000000006000.jpg)" "$H/मीटिंग.md"'
+run "$H" STUB_MODE=hindi -- "$YT"
+check "a Hindi video title is kept" '[ "$CODE" -eq 0 ] && [ -f "$H/पाइथन-भाग-1.md" ]'
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
