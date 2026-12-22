@@ -83,6 +83,14 @@ try {
     $o = $null; try { $o = $r.Out | ConvertFrom-Json } catch { $o = $null }
     Check '-Json prints one object with the paths' ($o -and $o.ok -and $o.markdown -like '*sprint-review.md' -and $o.bundle -like '*sprint-review') $r
 
+    $uc = Join-Path $work 'uppercase'
+    $r = Invoke-Tool $uc @('HTTPS://www.youtube.com/watch?v=abcdefghijk')
+    Check 'uppercase HTTPS scheme is recognized as URL' ($r.Code -eq 0 -and ($r.Calls -join ' ').Contains('HTTPS://www.youtube.com/watch?v=abcdefghijk')) $r
+
+    $mc = Join-Path $work 'mixedcase'
+    $r = Invoke-Tool $mc @('HtTpS://www.youtube.com/watch?v=abcdefghijk')
+    Check 'mixed-case HTTPS scheme is recognized as URL' ($r.Code -eq 0 -and ($r.Calls -join ' ').Contains('HtTpS://www.youtube.com/watch?v=abcdefghijk')) $r
+
     $n = Join-Path $work 'n'
     $r = Invoke-Tool $n @((Join-Path $d 'My Demo (take 2).mp4'), '-o', 'notes\demo.md', '-Output', 'assets\videos\demo')
     $ntext = if (Test-Path (Join-Path $n 'notes\demo.md')) { Get-Content -Raw (Join-Path $n 'notes\demo.md') } else { '' }

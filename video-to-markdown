@@ -91,7 +91,8 @@ command -v node >/dev/null 2>&1 || die "Node.js 18.17 or later is needed: https:
 command -v npx >/dev/null 2>&1 || die "npx was not found. It ships with Node.js: https://nodejs.org"
 
 case "$SOURCE" in
-  http://* | https://*) KIND="url" ;;
+  http://* | https://* | [hH][tT][tT][pP]://* | [hH][tT][tT][pP][sS]://*)
+    KIND="url" ;;
   *)
     [ -f "$SOURCE" ] || die "no such file: $SOURCE"
     KIND="file" ;;
