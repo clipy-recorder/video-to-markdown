@@ -59,6 +59,7 @@ LANGUAGE=""
 TRANSCRIPT=""
 FORCE=0
 JSON=0
+STATUS=1 # the exit code of the Clipy CLI; not 0 until it has finished
 
 need_value() { if [ $# -lt 2 ] || [ -z "$2" ]; then die "$1 needs a value (see --help)" 2; fi; }
 
@@ -117,7 +118,15 @@ mkdir -p "$PARENT"
 
 # Build in a staging folder next to the result, then move it into place.
 STAGING="$(mktemp -d "$PARENT/.video-to-markdown.XXXXXX")"
-cleanup() { rm -rf "$STAGING"; }
+RECOVERED="$PARENT/recovered-${STAGING##*.}"
+# Finished work still in the staging folder means a later step failed: keep it.
+cleanup() {
+  if [ "$STATUS" -eq 0 ] && [ -n "$(find "$STAGING" -name recording.arec 2>/dev/null | head -n 1)" ]; then
+    mv "$STAGING" "$RECOVERED" && printf 'video-to-markdown: the conversion itself worked, so its files were kept in %s\n' "$RECOVERED" >&2
+  else
+    rm -rf "$STAGING"
+  fi
+}
 trap cleanup EXIT
 
 args=(context import "$SOURCE" --json)

@@ -125,5 +125,10 @@ check "an option without its value exits 2" '[ "$CODE" -eq 2 ]'
 run "$C" -- --version
 check "--version" '[ "$CODE" -eq 0 ] && grep -q "^video-to-markdown [0-9]" <<<"$OUT"'
 
+# Finished work is never thrown away.
+K="$WORK/k"; mkdir -p "$K"; echo mine >"$K/how-to-deploy-a-cafe-demo.md"
+run "$K" -- "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+check "a name clash after the import keeps the result" '[ "$CODE" -eq 1 ] && grep -qx mine "$K/how-to-deploy-a-cafe-demo.md" && [ -n "$(find "$K" -name recording.arec)" ]'
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
