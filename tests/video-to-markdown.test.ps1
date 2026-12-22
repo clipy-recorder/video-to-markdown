@@ -100,6 +100,55 @@ try {
     $r = Invoke-Tool $f @((Join-Path $d 'missing.mp4'))
     Check 'a missing file is refused' ($r.Code -eq 1 -and $r.Err -match 'no such file' -and $r.Calls.Count -eq 0) $r
 
+    # Finished work is never thrown away.
+    $l = Join-Path $work 'l'
+    $playlistUrl = 'https://www.youtube.com/playlist?list=PLtest123'
+    $r = Invoke-Tool $l @($playlistUrl) @{ STUB_MODE = 'playlist' }
+    $index = Join-Path $l 'my-course.md'
+    $indexText = if (Test-Path $index) { Get-Content -Raw $index } else { '' }
+    Check 'a playlist keeps every finished video' ($r.Code -eq 0 -and (Test-Path -LiteralPath (Join-Path $l 'My Course\01 - Intro\recording.md')) -and (Test-Path -LiteralPath (Join-Path $l 'My Course\02 - Setup [draft]\recording.md'))) $r
+    Check 'a playlist is written to its final folder, so a rerun can resume' (($r.Calls -join ' ').Contains("--output $l --playlist")) $r
+    Check 'a playlist gets an index that links every video' ($r.Out -eq $index -and $indexText.Contains('| 1 | [Intro](My%20Course/01%20-%20Intro/recording.md) | imported |') -and $indexText.Contains('| 2 | [Setup draft](My%20Course/02%20-%20Setup%20%5Bdraft%5D/recording.md) | imported |')) $r
+    $r = Invoke-Tool $l @($playlistUrl) @{ STUB_MODE = 'playlist' }
+    Check 'a playlist can be run again without -Force' ($r.Code -eq 0 -and $r.Err -match '0 imported, 2 skipped, 0 failed') $r
+
+    $l2 = Join-Path $work 'l2'
+    $r = Invoke-Tool $l2 @('https://www.youtube.com/watch?v=aaaaaaaaaa0&list=PLtest123', '-Playlist', '-Limit', '2', '-o', 'docs\course', '-Output', 'videos') @{ STUB_MODE = 'playlist-fail' }
+    $index = Join-Path $l2 'docs\course.md'
+    $indexText = if (Test-Path $index) { Get-Content -Raw $index } else { '' }
+    Check '-Playlist, -Limit, -o and -Output work together' ($r.Code -eq 0 -and ($r.Calls -join ' ') -match '--output \S+\\videos --playlist --limit 2' -and $indexText.Contains('](../videos/My%20Course/01%20-%20Intro/recording.md)')) $r
+    Check 'one failed video is reported, the rest are kept' ($r.Err -match '1 imported, 0 skipped, 1 failed' -and $indexText.Contains('| 2 | Setup draft | failed: this video has no captions. |')) $r
+    $r = Invoke-Tool $l2 @($playlistUrl, '-Json') @{ STUB_MODE = 'playlist-fail' }
+    $o = $null; try { $o = $r.Out | ConvertFrom-Json } catch { $o = $null }
+    Check '-Json describes a playlist and each video' ($o -and $o.ok -and $o.markdown -like '*my-course.md' -and $o.bundle -like '*My Course' -and $o.playlist.failed -eq 1 -and $o.videos.Count -eq 2 -and $o.videos[0].markdown -like '*recording.md' -and $null -eq $o.videos[1].markdown) $r
+
+    $l3 = Join-Path $work 'l3'; New-Item -ItemType Directory -Path $l3 | Out-Null
+    $mine = Join-Path $l3 'my-course.md'; Set-Content -Path $mine -Value 'mine'
+    $r = Invoke-Tool $l3 @($playlistUrl) @{ STUB_MODE = 'playlist' }
+    Check 'a playlist never replaces a file that is not its index' ($r.Code -eq 1 -and (Get-Content -Raw $mine).Trim() -eq 'mine' -and (Test-Path -LiteralPath (Join-Path $l3 'My Course\01 - Intro\recording.md'))) $r
+    $r = Invoke-Tool $l3 @($playlistUrl, '-o', 'my-course.md') @{ STUB_MODE = 'playlist' }
+    Check 'with -o that is refused before importing' ($r.Code -eq 1 -and $r.Calls.Count -eq 0) $r
+
+    $l4 = Join-Path $work 'l4'
+    $r = Invoke-Tool $l4 @($playlistUrl) @{ STUB_MODE = 'playlist-big' }
+    Check 'a very large result is read' ($r.Code -eq 0 -and (Test-Path (Join-Path $l4 'my-course.md'))) $r
+    $r = Invoke-Tool $l4 @($playlistUrl)
+    Check 'a Clipy CLI without playlist support is reported' ($r.Code -eq 1 -and $r.Err -match '0\.24\.0') $r
+    $r = Invoke-Tool $l4 @((Join-Path $d 'demo.vtt'), '-Playlist')
+    Check '-Playlist with a file exits 2' ($r.Code -eq 2 -and $r.Calls.Count -eq 0) $r
+    $r = Invoke-Tool $l4 @('https://www.youtube.com/watch?v=dQw4w9WgXcQ', '-Limit', '2')
+    Check '-Limit without a playlist exits 2' ($r.Code -eq 2 -and $r.Calls.Count -eq 0) $r
+    $r = Invoke-Tool $l4 @($playlistUrl, '-Limit', '0')
+    Check '-Limit needs a whole number above 0' ($r.Code -eq 2 -and $r.Calls.Count -eq 0) $r
+
+    $k = Join-Path $work 'k'; New-Item -ItemType Directory -Path $k | Out-Null
+    $mine = Join-Path $k 'sprint-review.md'; Set-Content -Path $mine -Value 'mine'
+    $r = Invoke-Tool $k @('https://www.youtube.com/watch?v=dQw4w9WgXcQ', '-Title', 'Sprint review')
+    Check 'a name clash after the import keeps the result' ($r.Code -eq 1 -and (Get-Content -Raw $mine).Trim() -eq 'mine' -and @(Get-ChildItem -Recurse -Force $k -Filter 'recording.arec').Count -eq 1) $r
+    $r = Invoke-Tool $k @('https://www.youtube.com/watch?v=dQw4w9WgXcQ', '-Title', 'Sprint review', '-Json')
+    $o = $null; try { $o = $r.Out | ConvertFrom-Json } catch { $o = $null }
+    Check '-Json says where the kept result is' ($o -and $o.ok -eq $false -and $o.recovered -and (Test-Path -LiteralPath $o.recovered)) $r
+
     $r = Invoke-Tool $f @('-Version')
     Check '-Version' ($r.Code -eq 0 -and $r.Out -match '^video-to-markdown \d') $r
 }
