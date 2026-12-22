@@ -3,7 +3,8 @@
 // It logs its arguments to $CALLS and imitates the CLI's real behaviour:
 //   --local file import  -> writes the bundle at --out, prints {ok, local, arec, dir, ...}
 //   URL import           -> writes <--output>/clipy-context-<hash>, prints {ok, bundlePath, contextPath, title, ...}
-// STUB_MODE changes the outcome: fail | empty | garbage | no-arec | warn.
+// STUB_MODE changes the outcome: fail | empty | garbage | no-arec | warn |
+// playlist | playlist-fail (one video fails) | playlist-big (a very large result).
 const fs = require("fs");
 const path = require("path");
 
@@ -36,7 +37,27 @@ const arec = (heading) => [
   "## Transcript", "", "> [00:00:00.500] Hello.", "",
 ].join("\n");
 
-if (args.includes("--local")) {
+if (mode.startsWith("playlist")) {
+  // Clipy CLI 0.24.0 and later: one folder per video, and `playlistDir` instead of `bundlePath`.
+  // A video whose folder is already there is skipped, like the real CLI's resume.
+  const playlistDir = path.join(flag("--output") || process.cwd(), "My Course");
+  const entries = ["Intro", "Setup [draft]"].map((name, i) => {
+    const bundle = `0${i + 1} - ${name}`;
+    const entry = { position: i + 1, title: name, url: `https://www.youtube.com/watch?v=aaaaaaaaaa${i}` };
+    if (mode === "playlist-fail" && i === 1) return { ...entry, status: "failed", error: { code: "no_captions", error: "this video has no captions." } };
+    const status = fs.existsSync(path.join(playlistDir, bundle)) ? "skipped" : "imported";
+    fs.mkdirSync(path.join(playlistDir, bundle), { recursive: true });
+    for (const file of ["recording.arec", "recording.md"]) fs.writeFileSync(path.join(playlistDir, bundle, file), arec(name));
+    return { ...entry, status, bundle, contextPath: `${bundle}/recording.arec` };
+  });
+  const count = (status) => entries.filter((e) => e.status === status).length;
+  out({
+    ok: true, playlist: { id: "PLtest123", title: "My Course" }, playlistDir, total: 2,
+    imported: count("imported"), skipped: count("skipped"), failed: count("failed"), notAttempted: 0, unavailable: 0, entries,
+    // Larger than the size limit of one command-line argument on Linux and macOS.
+    ...(mode === "playlist-big" ? { padding: "x".repeat(1200000) } : {}),
+  });
+} else if (args.includes("--local")) {
   const dir = flag("--out");
   fs.mkdirSync(path.join(dir, "frames"), { recursive: true });
   fs.writeFileSync(path.join(dir, "frames", "000000006000.jpg"), "jpg");
