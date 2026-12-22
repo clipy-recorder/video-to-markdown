@@ -20,8 +20,10 @@ param(
     [Alias('o')][string]$Md = '',
     [string]$Output = '',
     [string]$Title = '',
-    [string]$Language = '',
+    [Alias('l')][string]$Language = '', # -L was short for it before -Limit existed
     [string]$Transcript = '',
+    [switch]$Playlist,
+    [string]$Limit = '',
     [switch]$Force,
     [switch]$Json,
     [switch]$Help,
@@ -30,7 +32,7 @@ param(
 
 function Invoke-VideoToMarkdown {
     param([string]$Source, [string]$Md, [string]$Output, [string]$Title, [string]$Language,
-        [string]$Transcript, [bool]$Force, [bool]$Json, [bool]$Help, [bool]$Version)
+        [string]$Transcript, [bool]$Playlist, [string]$Limit, [bool]$Force, [bool]$Json, [bool]$Help, [bool]$Version)
 
     $ErrorActionPreference = 'Stop'
     $toolVersion = '1.0.0'
@@ -42,15 +44,19 @@ function Invoke-VideoToMarkdown {
 video-to-markdown: turn any video into Markdown for AI agents and people.
 
 Usage:
-  video-to-markdown.ps1 <youtube-url | loom-url | video-file> [options]
+  video-to-markdown.ps1 <youtube-url | playlist-url | loom-url | video-file> [options]
 
 Options:
   -o, -Md FILE         Markdown file to write (default: .\<title>.md)
   -Output DIR          Folder for the bundle: transcript, frames, video copy
                        (default: next to the Markdown file, named like it)
+                       For a playlist: where the playlist's folder is created
   -Title TEXT          Title for the document (default: the video's title)
   -Language CODE       Caption or transcription language, e.g. es (default: en)
   -Transcript FILE     Use your own captions: a .vtt, .srt or transcript.json
+  -Playlist            Import the whole playlist of a link that has &list=
+                       (a youtube.com/playlist link does this by itself)
+  -Limit N             Import only the first N videos of a playlist
   -Force               Replace an existing Markdown file and bundle
   -Json                Print one JSON object with the paths instead of text
   -Help                Show this help
@@ -67,11 +73,21 @@ Environment:
     }
     if ($Version) { Write-Output "video-to-markdown $toolVersion"; return 0 }
 
+    $status = 1 # the exit code of the Clipy CLI; not 0 until it has finished
+    $staging = ''
+    $recovered = ''
+    # Finished work still in the staging folder means a later step failed.
+    function Test-FinishedWork {
+        if (-not $staging -or $status -ne 0) { return $false }
+        return @(Get-ChildItem -LiteralPath $staging -Recurse -Force -Filter 'recording.arec' -ErrorAction SilentlyContinue).Count -gt 0
+    }
+
     function Fail([string]$message, [string]$code = '', [string]$remediation = '', [int]$exitCode = 1) {
         if ($Json) {
             $o = [ordered]@{ ok = $false; error = $message }
             if ($code) { $o.code = $code }
             if ($remediation) { $o.remediation = $remediation }
+            if (Test-FinishedWork) { $o.recovered = $recovered }
             Write-Output ($o | ConvertTo-Json -Compress)
         }
         else {
@@ -87,16 +103,41 @@ Environment:
 
     $isUrl = $Source -match '^https?://'
     if (-not $isUrl -and -not (Test-Path -LiteralPath $Source -PathType Leaf)) { return (Fail "no such file: $Source") }
+    $isPlaylist = $Playlist -or $Source -match '^https?://([^/]+\.)?youtube\.com/playlist.*list='
+    if ($isPlaylist -and -not $isUrl) { return (Fail '-Playlist needs a YouTube playlist link, not a file' -exitCode 2) }
+    if ($Limit) {
+        if (-not $isPlaylist) { return (Fail '-Limit only applies to a YouTube playlist' -exitCode 2) }
+        if ($Limit -notmatch '^[1-9][0-9]*$') { return (Fail "-Limit needs a whole number above 0 (got '$Limit')" -exitCode 2) }
+    }
+    # npx can be a .cmd file, and cmd.exe would read the & of a link as the start of
+    # another command. Keep only the part that names the playlist or the video.
+    if ($isPlaylist -and $Source -match '^https?://([^/]+\.)?youtu(be\.com|\.be)/.*[?&]list=([\w-]+)') {
+        $Source = "https://www.youtube.com/playlist?list=$($Matches[3])"
+    }
+    elseif ($isUrl -and $Source.Contains('&')) {
+        $Source = if ($Source -match '^([^?]+)\?(?:.*&)?(v=[\w-]+)') { "$($Matches[1])?$($Matches[2])" } else { $Source.Split('&')[0] }
+    }
     if ($Transcript -and -not (Test-Path -LiteralPath $Transcript -PathType Leaf)) { return (Fail "no such caption file: $Transcript") }
 
     $cwd = (Get-Location).ProviderPath
     function Resolve-Full([string]$p) { [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($cwd, $p)) }
 
+    function Get-RelativePath([string]$fromDir, [string]$to) {
+        $fromUri = New-Object System.Uri ($fromDir.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar)
+        return [System.Uri]::UnescapeDataString($fromUri.MakeRelativeUri((New-Object System.Uri $to)).ToString()).TrimEnd('/')
+    }
+
+    # The index of a playlist starts with this line, so a later run knows the file
+    # is its own and may update it. The playlist's id follows.
+    $indexMarker = '<!-- video-to-markdown playlist:'
+    function Get-FirstLine([string]$p) { return [string](Get-Content -LiteralPath $p -TotalCount 1) }
+
     if ($Md) {
         if ($Md -notmatch '\.(md|markdown)$') { $Md = "$Md.md" }
         $Md = Resolve-Full $Md
         $parent = Split-Path -Parent $Md
-        if ((Test-Path -LiteralPath $Md) -and -not $Force) {
+        $isIndex = $isPlaylist -and (Test-Path -LiteralPath $Md -PathType Leaf) -and (Get-FirstLine $Md).StartsWith($indexMarker, [System.StringComparison]::Ordinal)
+        if ((Test-Path -LiteralPath $Md) -and -not $Force -and -not $isIndex) {
             return (Fail "$Md already exists. Add -Force to replace it, or choose another name with -o.")
         }
     }
@@ -104,7 +145,9 @@ Environment:
     New-Item -ItemType Directory -Path $parent -Force | Out-Null
     if ($Output) { $Output = Resolve-Full $Output }
 
-    $staging = Join-Path $parent ('.video-to-markdown.' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $suffix = [guid]::NewGuid().ToString('N').Substring(0, 8)
+    $recovered = Join-Path $parent "recovered-$suffix"
+    $staging = Join-Path $parent ".video-to-markdown.$suffix"
     New-Item -ItemType Directory -Path $staging | Out-Null
     $savedLanguage = $env:CLIPY_TRANSCRIBE_LANGUAGE
     try {
@@ -119,7 +162,15 @@ Environment:
             if ($Language) { $env:CLIPY_TRANSCRIBE_LANGUAGE = $Language }
         }
         else {
-            $cliArgs += @('--output', $staging)
+            if ($isPlaylist) {
+                # A playlist is written straight to its final folder, not to the staging
+                # folder: the CLI finds the finished videos there and a rerun skips them.
+                $playlistParent = if ($Output) { $Output } else { $parent }
+                $cliArgs += @('--output', $playlistParent, '--playlist')
+                if ($Limit) { $cliArgs += @('--limit', $Limit) }
+                if ($Force) { $cliArgs += '--force' }
+            }
+            else { $cliArgs += @('--output', $staging) }
             if ($Language) { $cliArgs += @('--language', $Language) }
         }
         if ($Title) { $cliArgs += @('--title', $Title) }
@@ -136,21 +187,7 @@ Environment:
             return (Fail $msg ([string]$r.code) ([string]$r.remediation))
         }
 
-        $builtDir = if ($r.dir) { [string]$r.dir } else { [string]$r.bundlePath }
-        $arecPath = if ($r.arec) { [string]$r.arec } elseif ($r.contextPath) { [string]$r.contextPath } elseif ($builtDir) { Join-Path $builtDir 'recording.arec' } else { '' }
-        if (-not $builtDir -or -not $arecPath -or -not (Test-Path -LiteralPath $arecPath)) {
-            return (Fail 'the Clipy CLI reported success but no recording.arec was found')
-        }
         $utf8 = New-Object System.Text.UTF8Encoding $false
-        $arec = [System.IO.File]::ReadAllText($arecPath, $utf8)
-
-        # A URL import knows the title of the video. A local file import does not
-        # (its heading is generic), so a file is named after the file unless -Title is given.
-        $heading = ''
-        $hm = [regex]::Match($arec, '(?m)^# (.+)$')
-        if ($hm.Success) { $heading = $hm.Groups[1].Value.Trim() }
-        $docTitle = if ($Title) { $Title } elseif ($isUrl) { if ($r.title) { [string]$r.title } else { $heading } } else { '' }
-
         function ConvertTo-Slug([string]$s) {
             if (-not $s) { return '' }
             $d = $s.Normalize([System.Text.NormalizationForm]::FormD)
@@ -163,6 +200,84 @@ Environment:
             if ($t.Length -gt 60) { $t = $t.Substring(0, 60).TrimEnd('-') }
             return $t
         }
+
+        if ($isPlaylist) {
+            if (-not $r.playlistDir) {
+                $where = if ($r.bundlePath) { ". The video is in $($r.bundlePath)" } else { '' }
+                return (Fail "this version of the Clipy CLI imported one video, not the playlist. Playlists need @clipy/cli 0.24.0 or later$where")
+            }
+            $playlistDir = [string]$r.playlistDir
+            $name = [string]$r.playlist.title
+            $indexName = ConvertTo-Slug $name
+            if (-not $indexName) { $indexName = Split-Path -Leaf $playlistDir }
+            $mdPath = if ($Md) { $Md } else { Join-Path $parent "$indexName.md" }
+            $firstLine = "$indexMarker $($r.playlist.id) -->"
+            if ((Test-Path -LiteralPath $mdPath) -and -not $Force -and (Get-FirstLine $mdPath) -cne $firstLine) {
+                return (Fail "$mdPath already exists and is not the index of this playlist, so it was left alone. The videos are in $playlistDir. Choose another name for the index with -o.")
+            }
+            # Titles come from YouTube: drop what Markdown or HTML would interpret.
+            function ConvertTo-PlainText([string]$s) { return ($s -replace '[\[\]<>`|\\\s]+', ' ').Trim() }
+            $mdDir = Split-Path -Parent $mdPath
+            $videos = @(foreach ($e in $r.entries) {
+                    $file = $null
+                    if ($e.bundle) {
+                        $dir = Join-Path $playlistDir ([System.IO.Path]::GetFileName([string]$e.bundle))
+                        $file = @('recording.md', 'recording.arec') | ForEach-Object { Join-Path $dir $_ } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+                    }
+                    $problem = if ($e.error) { [string]$e.error.error } else { $null }
+                    [ordered]@{ position = $e.position; title = $e.title; url = $e.url; status = $e.status; markdown = $file; error = $problem }
+                })
+            # A table, not a numbered list: Markdown would renumber a list with a gap in it.
+            $rows = @(foreach ($v in $videos) {
+                    $cell = ConvertTo-PlainText $v.title
+                    if ($v.markdown) {
+                        $parts = (Get-RelativePath $mdDir $v.markdown).Split('/') | ForEach-Object { [System.Uri]::EscapeDataString($_).Replace('(', '%28').Replace(')', '%29') }
+                        $cell = "[$cell]($($parts -join '/'))"
+                    }
+                    $state = ([string]$v.status).Replace('_', ' ')
+                    if ($v.error) { $state += ': ' + (ConvertTo-PlainText $v.error) }
+                    "| $($v.position) | $cell | $state |"
+                })
+            $summary = "$($r.imported) imported, $($r.skipped) skipped, $($r.failed) failed, $($r.notAttempted) not attempted"
+            $heading = ConvertTo-PlainText $name
+            if (-not $heading) { $heading = 'Playlist' }
+            $lines = @($firstLine, '', "# $heading", '', "Last run: $summary.", '', '| # | Video | Status |', '| ---: | :--- | :--- |') + $rows + @('')
+            [System.IO.File]::WriteAllText($mdPath, ($lines -join "`n"), $utf8)
+
+            $warnings = @()
+            if ($r.stoppedEarly) { $warnings += "Stopped early: $($r.stoppedEarly.error)" }
+            if ($r.unavailable) {
+                $plural = if ($r.unavailable -eq 1) { '' } else { 's' }
+                $warnings += "$($r.unavailable) video$plural in the playlist: private or deleted."
+            }
+            if ($Json) {
+                $titleOut = if ($name) { $name } else { $null }
+                $counts = [ordered]@{ total = $r.total; imported = $r.imported; skipped = $r.skipped; failed = $r.failed; notAttempted = $r.notAttempted }
+                Write-Output ([ordered]@{ ok = $true; markdown = $mdPath; bundle = $playlistDir; title = $titleOut; playlist = $counts; videos = $videos; warnings = $warnings } | ConvertTo-Json -Compress -Depth 5)
+            }
+            else {
+                foreach ($w in $warnings) { [Console]::Error.WriteLine("warning: $w") }
+                [Console]::Error.WriteLine("Playlist: $summary")
+                if ($r.failed -or $r.stoppedEarly) { [Console]::Error.WriteLine('Run the same command again to retry; finished videos are skipped.') }
+                Write-Output $mdPath
+            }
+            return 0
+        }
+
+        $builtDir = if ($r.dir) { [string]$r.dir } else { [string]$r.bundlePath }
+        $arecPath = if ($r.arec) { [string]$r.arec } elseif ($r.contextPath) { [string]$r.contextPath } elseif ($builtDir) { Join-Path $builtDir 'recording.arec' } else { '' }
+        if (-not $builtDir -or -not $arecPath -or -not (Test-Path -LiteralPath $arecPath)) {
+            return (Fail 'the Clipy CLI reported success but no recording.arec was found')
+        }
+        $arec = [System.IO.File]::ReadAllText($arecPath, $utf8)
+
+        # A URL import knows the title of the video. A local file import does not
+        # (its heading is generic), so a file is named after the file unless -Title is given.
+        $heading = ''
+        $hm = [regex]::Match($arec, '(?m)^# (.+)$')
+        if ($hm.Success) { $heading = $hm.Groups[1].Value.Trim() }
+        $docTitle = if ($Title) { $Title } elseif ($isUrl) { if ($r.title) { [string]$r.title } else { $heading } } else { '' }
+
         function Get-SourceName {
             $yt = [regex]::Match($Source, '(?:v=|youtu\.be/|shorts/)([\w-]{6,})')
             if ($yt.Success) { return 'youtube-' + $yt.Groups[1].Value }
@@ -205,9 +320,7 @@ Environment:
         }
 
         # Point relative links at the bundle folder, as seen from the Markdown file.
-        $fromUri = New-Object System.Uri ((Split-Path -Parent $mdPath).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar)
-        $toUri = New-Object System.Uri ($bundle.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar)
-        $rel = [System.Uri]::UnescapeDataString($fromUri.MakeRelativeUri($toUri).ToString()).TrimEnd('/')
+        $rel = Get-RelativePath (Split-Path -Parent $mdPath) ($bundle.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar)
         if (-not $rel) { $rel = '.' }
         $relink = {
             param([string]$p)
@@ -237,13 +350,17 @@ Environment:
     }
     finally {
         $env:CLIPY_TRANSCRIBE_LANGUAGE = $savedLanguage
-        if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
+        if (Test-FinishedWork) {
+            Move-Item -LiteralPath $staging -Destination $recovered
+            [Console]::Error.WriteLine("video-to-markdown: the conversion itself worked, so its files were kept in $recovered")
+        }
+        elseif (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
 
 # The function's output is the result lines, then the exit code last.
 $results = @(Invoke-VideoToMarkdown -Source $Source -Md $Md -Output $Output -Title $Title -Language $Language -Transcript $Transcript `
-        -Force $Force.IsPresent -Json $Json.IsPresent -Help $Help.IsPresent -Version $Version.IsPresent)
+        -Playlist $Playlist.IsPresent -Limit $Limit -Force $Force.IsPresent -Json $Json.IsPresent -Help $Help.IsPresent -Version $Version.IsPresent)
 $exitCode = [int]$results[-1]
 if ($results.Count -gt 1) { $results[0..($results.Count - 2)] | ForEach-Object { Write-Output $_ } }
 

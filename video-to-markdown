@@ -26,15 +26,19 @@ usage() {
 video-to-markdown: turn any video into Markdown for AI agents and people.
 
 Usage:
-  video-to-markdown <youtube-url | loom-url | video-file> [options]
+  video-to-markdown <youtube-url | playlist-url | loom-url | video-file> [options]
 
 Options:
   -o, --md FILE        Markdown file to write (default: ./<title>.md)
       --output DIR     Folder for the bundle: transcript, frames, video copy
                        (default: next to the Markdown file, named like it)
+                       For a playlist: where the playlist's folder is created
       --title TEXT     Title for the document (default: the video's title)
       --language CODE  Caption or transcription language, e.g. es (default: en)
       --transcript F   Use your own captions: a .vtt, .srt or transcript.json
+      --playlist       Import the whole playlist of a link that has &list=
+                       (a youtube.com/playlist link does this by itself)
+      --limit N        Import only the first N videos of a playlist
       --force          Replace an existing Markdown file and bundle
       --json           Print one JSON object with the paths instead of text
   -h, --help           Show this help
@@ -57,8 +61,11 @@ BUNDLE=""
 TITLE=""
 LANGUAGE=""
 TRANSCRIPT=""
+PLAYLIST=0
+LIMIT=""
 FORCE=0
 JSON=0
+STATUS=1 # the exit code of the Clipy CLI; not 0 until it has finished
 
 need_value() { if [ $# -lt 2 ] || [ -z "$2" ]; then die "$1 needs a value (see --help)" 2; fi; }
 
@@ -74,6 +81,9 @@ while [ $# -gt 0 ]; do
     --language=*) LANGUAGE="${1#--language=}" ;;
     --transcript) need_value "$@"; TRANSCRIPT="$2"; shift ;;
     --transcript=*) TRANSCRIPT="${1#--transcript=}" ;;
+    --playlist) PLAYLIST=1 ;;
+    --limit) need_value "$@"; LIMIT="$2"; shift ;;
+    --limit=*) need_value --limit "${1#--limit=}"; LIMIT="${1#--limit=}" ;;
     --force) FORCE=1 ;;
     --json) JSON=1 ;;
     -h | --help) usage; exit 0 ;;
@@ -96,9 +106,27 @@ case "$SOURCE" in
     [ -f "$SOURCE" ] || die "no such file: $SOURCE"
     KIND="file" ;;
 esac
+case "$SOURCE" in
+  http*://youtube.com/playlist*list=* | http*://*.youtube.com/playlist*list=*) PLAYLIST=1 ;;
+esac
+if [ "$PLAYLIST" -eq 1 ] && [ "$KIND" = "file" ]; then
+  die "--playlist needs a YouTube playlist link, not a file" 2
+fi
+if [ -n "$LIMIT" ]; then
+  [ "$PLAYLIST" -eq 1 ] || die "--limit only applies to a YouTube playlist" 2
+  case "$LIMIT" in 0* | *[!0-9]*) die "--limit needs a whole number above 0 (got '$LIMIT')" 2 ;; esac
+fi
 if [ -n "$TRANSCRIPT" ]; then
   [ -f "$TRANSCRIPT" ] || die "no such caption file: $TRANSCRIPT"
 fi
+
+# The index of a playlist starts with this line, so a later run knows the file is
+# its own and may update it. The playlist's id follows.
+INDEX_MARKER="<!-- video-to-markdown playlist:"
+is_index() {
+  [ -f "$1" ] || return 1
+  case "$(head -n 1 "$1")" in "$INDEX_MARKER"*) ;; *) return 1 ;; esac
+}
 
 abspath() { node -e 'process.stdout.write(require("path").resolve(process.argv[1]))' "$1"; }
 
@@ -106,7 +134,7 @@ if [ -n "$MD" ]; then
   case "$MD" in *.md | *.markdown) ;; *) MD="$MD.md" ;; esac
   MD="$(abspath "$MD")"
   PARENT="$(dirname "$MD")"
-  if [ -e "$MD" ] && [ "$FORCE" -eq 0 ]; then
+  if [ -e "$MD" ] && [ "$FORCE" -eq 0 ] && ! { [ "$PLAYLIST" -eq 1 ] && is_index "$MD"; }; then
     die "$MD already exists. Add --force to replace it, or choose another name with -o."
   fi
 else
@@ -117,7 +145,15 @@ mkdir -p "$PARENT"
 
 # Build in a staging folder next to the result, then move it into place.
 STAGING="$(mktemp -d "$PARENT/.video-to-markdown.XXXXXX")"
-cleanup() { rm -rf "$STAGING"; }
+RECOVERED="$PARENT/recovered-${STAGING##*.}"
+# Finished work still in the staging folder means a later step failed: keep it.
+cleanup() {
+  if [ "$STATUS" -eq 0 ] && [ -n "$(find "$STAGING" -name recording.arec 2>/dev/null | head -n 1)" ]; then
+    mv "$STAGING" "$RECOVERED" && printf 'video-to-markdown: the conversion itself worked, so its files were kept in %s\n' "$RECOVERED" >&2
+  else
+    rm -rf "$STAGING"
+  fi
+}
 trap cleanup EXIT
 
 args=(context import "$SOURCE" --json)
@@ -129,7 +165,15 @@ if [ "$KIND" = "file" ]; then
   # Local transcription reads its language from this variable.
   [ -z "$LANGUAGE" ] || export CLIPY_TRANSCRIBE_LANGUAGE="$LANGUAGE"
 else
-  args+=(--output "$STAGING")
+  if [ "$PLAYLIST" -eq 1 ]; then
+    # A playlist is written straight to its final folder, not to the staging
+    # folder: the CLI finds the finished videos there and a rerun skips them.
+    args+=(--output "${BUNDLE:-$PARENT}" --playlist)
+    [ -z "$LIMIT" ] || args+=(--limit "$LIMIT")
+    [ "$FORCE" -eq 0 ] || args+=(--force)
+  else
+    args+=(--output "$STAGING")
+  fi
   [ -z "$LANGUAGE" ] || args+=(--language "$LANGUAGE")
 fi
 [ -z "$TITLE" ] || args+=(--title "$TITLE")
@@ -143,11 +187,16 @@ set -e
 
 # Everything else (reading the CLI's JSON, naming, moving, rewriting links)
 # happens in one small Node program, so paths with spaces or quotes are safe.
+# The JSON goes in through stdin: a long playlist is too big for an argument.
 NODE_PROGRAM='
 const fs = require("fs");
 const path = require("path");
-const [result, status, source, md0, bundle0, title0, parent, force, staging, json] = process.argv.slice(1);
+const result = fs.readFileSync(0, "utf8");
+const [status, source, md0, bundle0, title0, parent, force, staging, json, playlist, marker, recovered] = process.argv.slice(1);
 const fail = (msg, extra) => {
+  // The shell keeps finished work that is still in the staging folder: say where.
+  const kept = status === "0" && fs.readdirSync(staging, { recursive: true }).some((f) => path.basename(f) === "recording.arec");
+  if (kept) extra = { ...extra, recovered };
   if (json === "1") process.stdout.write(JSON.stringify({ ok: false, error: msg, ...extra }) + "\n");
   else process.stderr.write("video-to-markdown: " + msg + (extra && extra.remediation ? "\n  next: " + extra.remediation : "") + "\n");
   process.exit(1);
@@ -157,6 +206,46 @@ let r;
 try { r = JSON.parse(result); }
 catch { fail("the Clipy CLI did not return JSON (exit " + status + "). Output:\n" + result); }
 if (!r || r.ok !== true) fail(r && r.error ? r.error : "the import failed (exit " + status + ")", r && r.code ? { code: r.code, remediation: r.remediation } : {});
+
+const slugify = (s) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
+  .replace(/\.(mp4|mov|m4v|webm|mkv|avi)$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "");
+
+if (playlist === "1") {
+  if (!r.playlistDir) fail("this version of the Clipy CLI imported one video, not the playlist. Playlists need @clipy/cli 0.24.0 or later" + (r.bundlePath ? ". The video is in " + r.bundlePath : ""));
+  const name = String(r.playlist.title || "");
+  const md = md0 || path.join(parent, (slugify(name) || path.basename(r.playlistDir)) + ".md");
+  const firstLine = marker + " " + r.playlist.id + " -->";
+  if (fs.existsSync(md) && force !== "1" && fs.readFileSync(md, "utf8").split("\n")[0] !== firstLine) {
+    fail(md + " already exists and is not the index of this playlist, so it was left alone. The videos are in " + r.playlistDir + ". Choose another name for the index with -o.");
+  }
+  // Titles come from YouTube: drop what Markdown or HTML would interpret.
+  const text = (s) => String(s).replace(/[\[\]<>`|\\\s]+/g, " ").trim();
+  const href = (file) => path.relative(path.dirname(md), file).split(path.sep)
+    .map((part) => encodeURIComponent(part).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"))).join("/");
+  const videos = r.entries.map((e) => {
+    const dir = e.bundle ? path.join(r.playlistDir, path.basename(e.bundle)) : null;
+    const file = dir && ["recording.md", "recording.arec"].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
+    return { position: e.position, title: e.title, url: e.url, status: e.status, markdown: file || null, error: e.error ? e.error.error : null };
+  });
+  const { total, imported, skipped, failed, notAttempted } = r;
+  const summary = imported + " imported, " + skipped + " skipped, " + failed + " failed, " + notAttempted + " not attempted";
+  // A table, not a numbered list: Markdown would renumber a list with a gap in it.
+  const rows = videos.map((v) => "| " + v.position + " | " + (v.markdown ? "[" + text(v.title) + "](" + href(v.markdown) + ")" : text(v.title))
+    + " | " + v.status.replace("_", " ") + (v.error ? ": " + text(v.error) : "") + " |");
+  fs.mkdirSync(path.dirname(md), { recursive: true });
+  fs.writeFileSync(md, [firstLine, "", "# " + (text(name) || "Playlist"), "", "Last run: " + summary + ".", "", "| # | Video | Status |", "| ---: | :--- | :--- |", ...rows, ""].join("\n"));
+  const warnings = r.stoppedEarly ? ["Stopped early: " + r.stoppedEarly.error] : [];
+  if (r.unavailable) warnings.push(r.unavailable + " video" + (r.unavailable === 1 ? "" : "s") + " in the playlist: private or deleted.");
+  if (json === "1") {
+    process.stdout.write(JSON.stringify({ ok: true, markdown: md, bundle: r.playlistDir, title: name || null, playlist: { total, imported, skipped, failed, notAttempted }, videos, warnings }) + "\n");
+  } else {
+    for (const w of warnings) process.stderr.write("warning: " + w + "\n");
+    process.stderr.write("Playlist: " + summary + "\n");
+    if (failed || r.stoppedEarly) process.stderr.write("Run the same command again to retry; finished videos are skipped.\n");
+    process.stdout.write(md + "\n");
+  }
+  process.exit(0);
+}
 
 const builtDir = r.dir || r.bundlePath;
 const arecPath = r.arec || r.contextPath || (builtDir && path.join(builtDir, "recording.arec"));
@@ -168,8 +257,6 @@ const arec = fs.readFileSync(arecPath, "utf8");
 const isUrl = /^https?:\/\//i.test(source);
 const heading = (arec.match(/^# (.+)$/m) || [])[1];
 const title = title0 || (isUrl ? r.title || heading || "" : "");
-const slugify = (s) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
-  .replace(/\.(mp4|mov|m4v|webm|mkv|avi)$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "");
 const fromSource = () => {
   const yt = source.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{6,})/);
   if (yt) return "youtube-" + yt[1];
@@ -221,4 +308,5 @@ if (json === "1") {
   process.stdout.write(md + "\n");
 }
 '
-node -e "$NODE_PROGRAM" "$RESULT" "$STATUS" "$SOURCE" "$MD" "$BUNDLE" "$TITLE" "$PARENT" "$FORCE" "$STAGING" "$JSON"
+printf '%s' "$RESULT" | node -e "$NODE_PROGRAM" "$STATUS" "$SOURCE" "$MD" "$BUNDLE" "$TITLE" "$PARENT" "$FORCE" "$STAGING" "$JSON" \
+  "$PLAYLIST" "$INDEX_MARKER" "$RECOVERED"

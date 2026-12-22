@@ -125,5 +125,45 @@ check "an option without its value exits 2" '[ "$CODE" -eq 2 ]'
 run "$C" -- --version
 check "--version" '[ "$CODE" -eq 0 ] && grep -q "^video-to-markdown [0-9]" <<<"$OUT"'
 
+# Finished work is never thrown away.
+L="$WORK/l"
+run "$L" STUB_MODE=playlist -- "https://www.youtube.com/playlist?list=PLtest123"
+check "a playlist keeps every finished video" '[ "$CODE" -eq 0 ] && [ -f "$L/My Course/01 - Intro/recording.md" ] && [ -f "$L/My Course/02 - Setup [draft]/recording.md" ]'
+check "a playlist is written to its final folder, so a rerun can resume" 'grep -qF -- "--output $L --playlist" "$CALLS"'
+check "a playlist gets an index that links every video" '[ "$OUT" = "$L/my-course.md" ] && grep -qxF "| 1 | [Intro](My%20Course/01%20-%20Intro/recording.md) | imported |" "$L/my-course.md" && grep -qxF "| 2 | [Setup draft](My%20Course/02%20-%20Setup%20%5Bdraft%5D/recording.md) | imported |" "$L/my-course.md"'
+run "$L" STUB_MODE=playlist -- "https://www.youtube.com/playlist?list=PLtest123"
+check "a playlist can be run again without --force" '[ "$CODE" -eq 0 ] && grep -q "0 imported, 2 skipped, 0 failed" <<<"$ERR"'
+
+L2="$WORK/l2"
+run "$L2" STUB_MODE=playlist-fail -- "https://www.youtube.com/watch?v=aaaaaaaaaa0&list=PLtest123" --playlist --limit 2 -o docs/course --output videos
+check "--playlist, --limit, -o and --output work together" '[ "$CODE" -eq 0 ] && grep -qF -- "--output $L2/videos --playlist --limit 2" "$CALLS" && grep -qF "](../videos/My%20Course/01%20-%20Intro/recording.md)" "$L2/docs/course.md"'
+check "one failed video is reported, the rest are kept" 'grep -q "1 imported, 0 skipped, 1 failed" <<<"$ERR" && grep -qxF "| 2 | Setup draft | failed: this video has no captions. |" "$L2/docs/course.md"'
+run "$L2" STUB_MODE=playlist-fail -- "https://www.youtube.com/playlist?list=PLtest123" --json
+check "--json describes a playlist and each video" 'node -e "const o=JSON.parse(process.argv[1]); if(!o.ok||!o.markdown.endsWith(\"my-course.md\")||!o.bundle.endsWith(\"My Course\")||o.playlist.failed!==1||o.videos.length!==2||!o.videos[0].markdown.endsWith(\"recording.md\")||o.videos[1].markdown!==null) process.exit(1)" "$OUT"'
+
+L3="$WORK/l3"; mkdir -p "$L3"; echo mine >"$L3/my-course.md"
+run "$L3" STUB_MODE=playlist -- "https://www.youtube.com/playlist?list=PLtest123"
+check "a playlist never replaces a file that is not its index" '[ "$CODE" -eq 1 ] && grep -qx mine "$L3/my-course.md" && [ -f "$L3/My Course/01 - Intro/recording.md" ]'
+run "$L3" STUB_MODE=playlist -- "https://www.youtube.com/playlist?list=PLtest123" -o my-course.md
+check "with -o that is refused before importing" '[ "$CODE" -eq 1 ] && [ ! -s "$CALLS" ]'
+
+L4="$WORK/l4"
+run "$L4" STUB_MODE=playlist-big -- "https://www.youtube.com/playlist?list=PLtest123"
+check "a very large result is read" '[ "$CODE" -eq 0 ] && [ -f "$L4/my-course.md" ]'
+run "$L4" -- "https://www.youtube.com/playlist?list=PLtest123"
+check "a Clipy CLI without playlist support is reported" '[ "$CODE" -eq 1 ] && grep -q "0.24.0" <<<"$ERR"'
+run "$L4" -- "$D/demo.vtt" --playlist
+check "--playlist with a file exits 2" '[ "$CODE" -eq 2 ] && [ ! -s "$CALLS" ]'
+run "$L4" -- "https://www.youtube.com/watch?v=dQw4w9WgXcQ" --limit 2
+check "--limit without a playlist exits 2" '[ "$CODE" -eq 2 ] && [ ! -s "$CALLS" ]'
+run "$L4" -- "https://www.youtube.com/playlist?list=PLtest123" --limit 0
+check "--limit needs a whole number above 0" '[ "$CODE" -eq 2 ] && [ ! -s "$CALLS" ]'
+
+K="$WORK/k"; mkdir -p "$K"; echo mine >"$K/how-to-deploy-a-cafe-demo.md"
+run "$K" -- "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+check "a name clash after the import keeps the result" '[ "$CODE" -eq 1 ] && grep -qx mine "$K/how-to-deploy-a-cafe-demo.md" && [ -n "$(find "$K" -name recording.arec)" ]'
+run "$K" -- "https://www.youtube.com/watch?v=dQw4w9WgXcQ" --json
+check "--json says where the kept result is" 'node -e "const o=JSON.parse(process.argv[1]); if(o.ok!==false||!require(\"fs\").existsSync(o.recovered)) process.exit(1)" "$OUT"'
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

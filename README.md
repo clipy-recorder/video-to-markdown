@@ -31,6 +31,7 @@
 video-to-markdown "https://www.youtube.com/watch?v=<id>"        # → how-to-deploy-nextjs.md
 video-to-markdown "https://www.loom.com/share/<id>"             # → sprint-review.md
 video-to-markdown ./bug-report.mp4                              # → bug-report.md + screenshots
+video-to-markdown "https://www.youtube.com/playlist?list=<id>"  # → my-course.md + a folder per video
 ```
 
 Video is the one format AI agents still can't read. `video-to-markdown` turns it into a plain Markdown file
@@ -87,6 +88,9 @@ video-to-markdown "https://www.loom.com/share/<id>" -o docs/onboarding.md --titl
 # A screen recording, with captions you already have (no speech model needed)
 video-to-markdown ./bug-report.mp4 --transcript bug-report.vtt
 
+# The first 10 videos of a playlist
+video-to-markdown "https://www.youtube.com/playlist?list=<id>" --limit 10
+
 # Machine-readable result for scripts and agents
 video-to-markdown ./demo.mov --json
 # {"ok":true,"markdown":"/home/me/demo.md","bundle":"/home/me/demo","title":null,"frames":3,"warnings":[]}
@@ -99,11 +103,38 @@ video-to-markdown ./demo.mov --json
 | `--title TEXT` | Title for the document (default: the video's title; for files, the file name) |
 | `--language CODE` | Caption or transcription language, e.g. `es`, `de`, `ja` |
 | `--transcript FILE` | Use your own captions: `.vtt`, `.srt` or Clipy `transcript.json` |
+| `--playlist` | Import the whole playlist of a `watch?v=...&list=...` link (a `youtube.com/playlist` link does this by itself) |
+| `--limit N` | Import only the first N videos of a playlist |
 | `--force` | Replace an existing Markdown file and bundle (never a folder that isn't a bundle) |
 | `--json` | Print one JSON object with the paths, for scripts |
 | `CLIPY_CLI_VERSION=0.21.0` | Pin the Clipy CLI version |
 
-PowerShell uses the same names: `-o`, `-Output`, `-Title`, `-Language`, `-Transcript`, `-Force`, `-Json`.
+PowerShell uses the same names: `-o`, `-Output`, `-Title`, `-Language`, `-Transcript`, `-Playlist`, `-Limit`,
+`-Force`, `-Json`.
+
+## YouTube playlists
+
+```bash
+video-to-markdown "https://www.youtube.com/playlist?list=<id>"
+```
+
+```text
+my-course.md                  ← the index: a link to every video, and its status
+My Course/
+  01 - Intro/recording.md     ← one folder per video: hand this file to your agent
+  02 - Setup/recording.md
+```
+
+- **Run the same command again to resume.** Finished videos are skipped; failed and new ones are tried.
+- **One failed video doesn't stop the rest.** The index says why it failed, for example because it has no
+  captions. The exit code is 0 if at least one video was imported or was already there.
+- **A link to a video inside a playlist** (`watch?v=...&list=...`) imports only that video, unless you add
+  `--playlist`.
+- `-o` names the index and `--output` is the folder in which the playlist's folder is created. `--force`
+  imports every video again. `--title` and `--transcript` are for single videos.
+- With `--json` you get the counts in `playlist` and each video's status and file in `videos`.
+
+Playlists need Clipy CLI 0.24.0 or later, which you get unless you pin an older one with `CLIPY_CLI_VERSION`.
 
 ## What the Markdown contains
 
@@ -235,11 +266,16 @@ Free, open source (Apache-2.0), no account and no API key.
 You can. This adds structure an agent can rely on (timestamps, moments, screenshots, instructions on how to
 cite them) and works the same for YouTube, Loom and your own recordings.
 
+**Can I convert a whole YouTube playlist?**
+Yes: pass the playlist link. See [YouTube playlists](#youtube-playlists).
+
 ## Troubleshooting
 
 - `npx -y @clipy/cli@latest doctor --local` checks local mode and prints a fix for anything missing.
 - **"no such file"**: check the path; quote it if it has spaces.
 - **"already exists"**: add `--force`, or pick another name with `-o`.
+- **A `recovered-...` folder**: the conversion worked but a later step failed, for example because the name was
+  taken. Your result is in it; move it where you want it, or delete it.
 - **No transcript for a video file**: download the speech model (see above) or pass `--transcript`.
 - **YouTube errors**: see the FAQ. For anything else,
   [open an issue in the Clipy repo](https://github.com/clipy-recorder/clipy/issues/new/choose) with the
