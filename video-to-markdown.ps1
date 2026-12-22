@@ -85,7 +85,7 @@ Environment:
     if (-not (Get-Command node -ErrorAction SilentlyContinue)) { return (Fail 'Node.js 18.17 or later is needed: https://nodejs.org') }
     if (-not (Get-Command npx -ErrorAction SilentlyContinue)) { return (Fail 'npx was not found. It ships with Node.js: https://nodejs.org') }
 
-    $isUrl = $Source -match '^https?://'
+    $isUrl = $Source -match '(?i)^https?://'
     if (-not $isUrl -and -not (Test-Path -LiteralPath $Source -PathType Leaf)) { return (Fail "no such file: $Source") }
     if ($Transcript -and -not (Test-Path -LiteralPath $Transcript -PathType Leaf)) { return (Fail "no such caption file: $Transcript") }
 
