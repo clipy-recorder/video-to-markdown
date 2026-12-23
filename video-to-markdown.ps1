@@ -93,6 +93,7 @@ Environment:
     function Resolve-Full([string]$p) { [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($cwd, $p)) }
 
     if ($Md) {
+        if ($Md -match '[\\/]$') { return (Fail "-o needs a file name, not a folder: $Md" -exitCode 2) }
         if ($Md -notmatch '\.(md|markdown)$') { $Md = "$Md.md" }
         $Md = Resolve-Full $Md
         $parent = Split-Path -Parent $Md

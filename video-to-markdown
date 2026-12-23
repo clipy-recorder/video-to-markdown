@@ -103,6 +103,7 @@ fi
 abspath() { node -e 'process.stdout.write(require("path").resolve(process.argv[1]))' "$1"; }
 
 if [ -n "$MD" ]; then
+  case "$MD" in */) die "-o needs a file name, not a folder: $MD" 2 ;; esac
   case "$MD" in *.md | *.markdown) ;; *) MD="$MD.md" ;; esac
   MD="$(abspath "$MD")"
   PARENT="$(dirname "$MD")"

@@ -100,6 +100,9 @@ try {
     $r = Invoke-Tool $f @((Join-Path $d 'missing.mp4'))
     Check 'a missing file is refused' ($r.Code -eq 1 -and $r.Err -match 'no such file' -and $r.Calls.Count -eq 0) $r
 
+    $r = Invoke-Tool $f @((Join-Path $d 'My Demo (take 2).mp4'), '-o', 'notes/')
+    Check '-o ending in a slash is refused before importing' ($r.Code -eq 2 -and $r.Calls.Count -eq 0) $r
+
     $r = Invoke-Tool $f @('-Version')
     Check '-Version' ($r.Code -eq 0 -and $r.Out -match '^video-to-markdown \d') $r
 }

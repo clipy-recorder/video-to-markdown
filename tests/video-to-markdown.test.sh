@@ -124,6 +124,8 @@ run "$C" -- --title
 check "an option without its value exits 2" '[ "$CODE" -eq 2 ]'
 run "$C" -- --version
 check "--version" '[ "$CODE" -eq 0 ] && grep -q "^video-to-markdown [0-9]" <<<"$OUT"'
+run "$C" -- "$D/My Demo (take 2).mp4" -o notes/
+check "-o ending in a slash is refused before importing" '[ "$CODE" -eq 2 ] && [ ! -s "$CALLS" ]'
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
