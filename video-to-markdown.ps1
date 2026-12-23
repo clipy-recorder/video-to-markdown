@@ -106,6 +106,7 @@ Environment:
 
     $staging = Join-Path $parent ('.video-to-markdown.' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Path $staging | Out-Null
+    $keepStaging = $false
     $savedLanguage = $env:CLIPY_TRANSCRIBE_LANGUAGE
     try {
         $cliArgs = @('-y', $cliPackage, 'context', 'import', $Source, '--json')
@@ -177,33 +178,6 @@ Environment:
         $mdPath = if ($Md) { $Md } else { Join-Path $parent "$slug.md" }
         $bundle = if ($Output) { $Output } else { Join-Path (Split-Path -Parent $mdPath) ([System.IO.Path]::GetFileNameWithoutExtension($mdPath)) }
 
-        if ((Test-Path -LiteralPath $mdPath) -and -not $Force) {
-            return (Fail "$mdPath already exists. Add -Force to replace it, or choose another name with -o.")
-        }
-        if (Test-Path -LiteralPath $bundle) {
-            if (-not $Force) { return (Fail "$bundle already exists. Add -Force to replace it, or choose another folder with -Output.") }
-            if (-not (Test-Path -LiteralPath (Join-Path $bundle 'recording.arec'))) {
-                return (Fail "$bundle exists and is not a video-to-markdown bundle, so it was left alone. Choose another folder with -Output.")
-            }
-            Remove-Item -LiteralPath $bundle -Recurse -Force
-        }
-        New-Item -ItemType Directory -Path (Split-Path -Parent $bundle) -Force | Out-Null
-        try { Move-Item -LiteralPath $builtDir -Destination $bundle }
-        catch { Copy-Item -LiteralPath $builtDir -Destination $bundle -Recurse; Remove-Item -LiteralPath $builtDir -Recurse -Force }
-
-        # status.json records where the CLI wrote recording.arec: point it at the new place.
-        $statusFile = Join-Path $bundle 'status.json'
-        if (Test-Path -LiteralPath $statusFile) {
-            try {
-                $st = [System.IO.File]::ReadAllText($statusFile, $utf8) | ConvertFrom-Json
-                if ($st.PSObject.Properties.Name -contains 'arecPath') {
-                    $st.arecPath = Join-Path $bundle 'recording.arec'
-                    [System.IO.File]::WriteAllText($statusFile, ($st | ConvertTo-Json -Depth 10) + "`n", $utf8)
-                }
-            }
-            catch { Write-Verbose "Could not update status.json: $_" }
-        }
-
         # Point relative links at the bundle folder, as seen from the Markdown file.
         $fromUri = New-Object System.Uri ((Split-Path -Parent $mdPath).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar)
         $toUri = New-Object System.Uri ($bundle.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar)
@@ -216,12 +190,106 @@ Environment:
         }
         $out = [regex]::Replace($arec, '\]\(([^)\s]+)\)', [System.Text.RegularExpressions.MatchEvaluator] { param($m) '](' + (& $relink $m.Groups[1].Value) + ')' })
         $out = [regex]::Replace($out, '("frame_url":\s*")([^"]+)(")', [System.Text.RegularExpressions.MatchEvaluator] { param($m) $m.Groups[1].Value + (& $relink $m.Groups[2].Value) + $m.Groups[3].Value })
-        [System.IO.File]::WriteAllText($mdPath, $out, $utf8)
-
-        $framesDir = Join-Path $bundle 'frames'
-        $frames = if (Test-Path -LiteralPath $framesDir) { @(Get-ChildItem -LiteralPath $framesDir -File | Where-Object { $_.Extension -match '^\.(jpe?g|png|webp)$' }).Count } else { 0 }
         $warnings = @()
         if ($r.warnings) { foreach ($w in $r.warnings) { $warnings += $(if ($w -is [string]) { $w } elseif ($w.error) { [string]$w.error } else { ($w | ConvertTo-Json -Compress) }) } }
+
+        $publicationDir = $null
+        $replacedBundle = $false
+        $publishedBundle = $false
+        $keepPublication = $false
+        $mdBackup = $null
+        try {
+            $existingMd = Get-Item -LiteralPath $mdPath -Force -ErrorAction SilentlyContinue
+            if ($existingMd -and -not $Force) { throw "$mdPath already exists. Add -Force to replace it, or choose another name with -o." }
+            if ($existingMd -and ($existingMd.PSIsContainer -or ($existingMd.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+                throw "$mdPath is not a regular file."
+            }
+            $existingBundle = Get-Item -LiteralPath $bundle -Force -ErrorAction SilentlyContinue
+            if ($existingBundle -and -not $Force) { throw "$bundle already exists. Add -Force to replace it, or choose another folder with -Output." }
+            if ($existingBundle -and (-not $existingBundle.PSIsContainer -or ($existingBundle.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                -not (Test-Path -LiteralPath (Join-Path $bundle 'recording.arec')))) {
+                throw "$bundle exists and is not a video-to-markdown bundle, so it was left alone. Choose another folder with -Output."
+            }
+
+            $separator = [IO.Path]::DirectorySeparatorChar
+            $bundle = $bundle.TrimEnd('\', '/')
+            $comparison = if ($separator -eq '\') { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+            if ($mdPath.Equals($bundle, $comparison) -or $mdPath.StartsWith("$bundle$separator", $comparison) -or
+                $bundle.StartsWith("$mdPath$separator", $comparison)) {
+                throw 'The Markdown and bundle paths overlap.'
+            }
+
+            # Prepare both outputs on their destination filesystems before moving any old files.
+            $bundleParent = Split-Path -Parent $bundle
+            New-Item -ItemType Directory -Path $bundleParent -Force | Out-Null
+            $publicationDir = Join-Path $bundleParent ('.video-to-markdown.publish-' + [guid]::NewGuid().ToString('N'))
+            [IO.Directory]::CreateDirectory($publicationDir) | Out-Null
+            $nextBundle = Join-Path $publicationDir 'next'
+            $previousBundle = Join-Path $publicationDir 'previous'
+            $pending = Join-Path $staging ([guid]::NewGuid().ToString('N'))
+            [IO.Directory]::CreateDirectory($pending) | Out-Null
+            $nextMd = Join-Path $pending 'recording.md'
+            $mdBackup = Join-Path $pending 'previous.md'
+            [IO.File]::WriteAllText($nextMd, $out, $utf8)
+            try { [IO.Directory]::Move($builtDir, $nextBundle) }
+            catch [IO.IOException] { Copy-Item -LiteralPath $builtDir -Destination $nextBundle -Recurse -Force }
+
+            # status.json records where the CLI wrote recording.arec: point it at the new place.
+            $statusFile = Join-Path $nextBundle 'status.json'
+            if (Test-Path -LiteralPath $statusFile) {
+                try {
+                    $st = [System.IO.File]::ReadAllText($statusFile, $utf8) | ConvertFrom-Json
+                    if ($st.PSObject.Properties.Name -contains 'arecPath') {
+                        $st.arecPath = Join-Path $bundle 'recording.arec'
+                        [System.IO.File]::WriteAllText($statusFile, ($st | ConvertTo-Json -Depth 10) + "`n", $utf8)
+                    }
+                }
+                catch { Write-Verbose "Could not update status.json: $_" }
+            }
+
+            $framesDir = Join-Path $nextBundle 'frames'
+            $frames = if (Test-Path -LiteralPath $framesDir) { @(Get-ChildItem -LiteralPath $framesDir -File | Where-Object { $_.Extension -match '^\.(jpe?g|png|webp)$' }).Count } else { 0 }
+
+            if ($existingBundle) {
+                [IO.Directory]::Move($bundle, $previousBundle)
+                $replacedBundle = $true
+            }
+            [IO.Directory]::Move($nextBundle, $bundle)
+            $publishedBundle = $true
+            if ($existingMd) {
+                if ($existingMd.IsReadOnly) { throw "$mdPath is read-only." }
+                [IO.File]::Replace($nextMd, $mdPath, $mdBackup)
+            }
+            else { [IO.File]::Move($nextMd, $mdPath) }
+        }
+        catch {
+            $message = "could not publish the Markdown and bundle: $($_.Exception.Message)"
+            try {
+                if ($publishedBundle) { [IO.Directory]::Move($bundle, $nextBundle) }
+                if ($replacedBundle) { [IO.Directory]::Move($previousBundle, $bundle) }
+            }
+            catch {
+                $keepPublication = $true
+                $message += " Bundle rollback failed: $($_.Exception.Message) Recovery files are in $publicationDir."
+            }
+            if ($mdBackup -and [IO.File]::Exists($mdBackup)) {
+                try {
+                    if ([IO.File]::Exists($mdPath)) { [IO.File]::Replace($mdBackup, $mdPath, [NullString]::Value) }
+                    else { [IO.File]::Move($mdBackup, $mdPath) }
+                }
+                catch {
+                    $keepStaging = $true
+                    $message += " Markdown rollback failed: $($_.Exception.Message) Recovery file: $mdBackup."
+                }
+            }
+            return (Fail $message)
+        }
+        finally {
+            if ($publicationDir -and -not $keepPublication -and (Test-Path -LiteralPath $publicationDir)) {
+                try { Remove-Item -LiteralPath $publicationDir -Recurse -Force }
+                catch { [Console]::Error.WriteLine(("warning: could not clean up {0}: {1}" -f $publicationDir, $_)) }
+            }
+        }
 
         if ($Json) {
             $titleOut = if ($docTitle) { $docTitle } else { $null }
@@ -237,7 +305,7 @@ Environment:
     }
     finally {
         $env:CLIPY_TRANSCRIBE_LANGUAGE = $savedLanguage
-        if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
+        if (-not $keepStaging -and (Test-Path -LiteralPath $staging)) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
 
