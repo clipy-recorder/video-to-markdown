@@ -206,9 +206,9 @@ try {
 let rel = path.relative(path.dirname(md), bundle).split(path.sep).join("/");
 if (rel === "") rel = ".";
 const relink = (p) => /^([a-z][a-z0-9+.-]*:|\/|#)/i.test(p) ? p : rel + "/" + p;
-const out = arec
+const out = arec.split("\n").map((line) => line.startsWith("> [") ? line : line
   .replace(/\]\(([^)\s]+)\)/g, (m, p) => "](" + relink(p) + ")")
-  .replace(/("frame_url":\s*")([^"]+)(")/g, (m, a, p, b) => a + relink(p) + b);
+  .replace(/("frame_url":\s*")([^"]+)(")/g, (m, a, p, b) => a + relink(p) + b)).join("\n");
 fs.writeFileSync(md, out);
 
 const frames = fs.existsSync(path.join(bundle, "frames")) ? fs.readdirSync(path.join(bundle, "frames")).filter((f) => /\.(jpe?g|png|webp)$/i.test(f)).length : 0;
