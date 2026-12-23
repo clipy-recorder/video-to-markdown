@@ -88,6 +88,16 @@ try {
     $ntext = if (Test-Path (Join-Path $n 'notes\demo.md')) { Get-Content -Raw (Join-Path $n 'notes\demo.md') } else { '' }
     Check '-Output puts the bundle elsewhere, links follow' ($ntext.Contains('](../assets/videos/demo/frames/000000006000.jpg)')) $r
 
+    $p = Join-Path $work 'p'; New-Item -ItemType Directory -Path $p | Out-Null
+    $blocked = Join-Path $p 'blocked'; Set-Content -LiteralPath $blocked -Value 'keep'
+    foreach ($destination in @('blocked\bundle', 'blocked\deeper\bundle')) {
+        $r = Invoke-Tool $p @((Join-Path $d 'My Demo (take 2).mp4'), '-Output', $destination, '-Json')
+        $o = $null; try { $o = $r.Out | ConvertFrom-Json } catch { $o = $null }
+        Check "a file in the bundle parent path rejects $destination before importing" ($r.Code -eq 1 -and $r.Calls.Count -eq 0 -and $o -and $o.ok -eq $false -and $o.error.Contains("$blocked is not a directory")) $r
+    }
+    $r = Invoke-Tool $p @((Join-Path $d 'My Demo (take 2).mp4'), '-o', 'blocked\deeper\demo.md')
+    Check 'a blocked default bundle parent is reported before importing' ($r.Code -eq 1 -and $r.Calls.Count -eq 0 -and $r.Err.Contains("$blocked is not a directory") -and (Get-Content -LiteralPath $blocked) -eq 'keep') $r
+
     $f = Join-Path $work 'f'
     $r = Invoke-Tool $f @('https://www.youtube.com/watch?v=abcdefghijk') @{ STUB_MODE = 'fail' }
     Check 'a CLI failure exits 1 with its message' ($r.Code -eq 1 -and $r.Err -match 'no usable captions') $r

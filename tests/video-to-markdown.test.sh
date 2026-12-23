@@ -90,6 +90,14 @@ run "$N" CLIPY_CLI_VERSION=0.21.0 -- "$D/demo.vtt" -o v.md --language de
 check "CLIPY_CLI_VERSION pins the CLI" 'grep -q "^npx -y @clipy/cli@0.21.0 context import" "$CALLS"'
 check "file --language becomes CLIPY_TRANSCRIBE_LANGUAGE" 'grep -qx "env CLIPY_TRANSCRIBE_LANGUAGE=de" "$CALLS" && ! grep -q -- "--language" "$CALLS"'
 
+P="$WORK/p"; mkdir -p "$P"; echo keep >"$P/blocked"
+for destination in blocked/bundle blocked/deeper/bundle; do
+  run "$P" -- "$D/My Demo (take 2).mp4" --output "$destination" --json
+  check "a file in the bundle parent path rejects $destination before importing" '[ "$CODE" -eq 1 ] && [ ! -s "$CALLS" ] && node -e "const o=JSON.parse(process.argv[1]); if(o.ok!==false||!o.error.includes(process.argv[2])) process.exit(1)" "$OUT" "$P/blocked is not a directory"'
+done
+run "$P" -- "$D/My Demo (take 2).mp4" -o blocked/deeper/demo.md
+check "a blocked default bundle parent is reported before importing" '[ "$CODE" -eq 1 ] && [ ! -s "$CALLS" ] && grep -qF -- "$P/blocked is not a directory" <<<"$ERR" && [ "$(cat "$P/blocked")" = keep ]'
+
 F="$WORK/f"
 run "$F" STUB_MODE=fail -- "https://www.youtube.com/watch?v=abcdefghijk"
 check "a CLI failure exits 1 with its message and next step" '[ "$CODE" -eq 1 ] && grep -q "no usable captions" <<<"$ERR" && grep -q "next: Supply your own" <<<"$ERR"'
