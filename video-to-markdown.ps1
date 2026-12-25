@@ -182,7 +182,9 @@ Environment:
         }
         if (Test-Path -LiteralPath $bundle) {
             if (-not $Force) { return (Fail "$bundle already exists. Add -Force to replace it, or choose another folder with -Output.") }
-            if (-not (Test-Path -LiteralPath (Join-Path $bundle 'recording.arec'))) {
+            # Require a regular marker file before recursive removal. Reject links and other reparse points.
+            $marker = Get-Item -LiteralPath (Join-Path $bundle 'recording.arec') -Force -ErrorAction SilentlyContinue
+            if ($marker -isnot [System.IO.FileInfo] -or ($marker.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
                 return (Fail "$bundle exists and is not a video-to-markdown bundle, so it was left alone. Choose another folder with -Output.")
             }
             Remove-Item -LiteralPath $bundle -Recurse -Force

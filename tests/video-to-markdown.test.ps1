@@ -71,6 +71,18 @@ try {
     $r = Invoke-Tool $d @('My Demo (take 2).mp4')
     Check 'an existing result is refused' ($r.Code -eq 1 -and $r.Err -match 'already exists') $r
 
+    $r = Invoke-Tool $d @('My Demo (take 2).mp4', '-Force')
+    Check '-Force replaces a bundle with a regular recording.arec' ($r.Code -eq 0 -and (Test-Path -LiteralPath (Join-Path $d 'my-demo-take-2\recording.arec') -PathType Leaf)) $r
+
+    $marker = Join-Path $d 'clash\recording.arec'
+    $keep = Join-Path $d 'clash\keep.txt'
+    New-Item -ItemType Directory -Path $marker -Force | Out-Null
+    Set-Content -LiteralPath $keep -Value 'keep'
+    $r = Invoke-Tool $d @('My Demo (take 2).mp4', '-o', 'clash.md', '-Force')
+    Check '-Force refuses a directory named recording.arec' ($r.Code -eq 1 -and
+        (Test-Path -LiteralPath $marker -PathType Container) -and (Test-Path -LiteralPath $keep) -and
+        -not (Test-Path -LiteralPath (Join-Path $d 'clash.md'))) $r
+
     $r = Invoke-Tool $d @('My Demo (take 2).mp4', '-o', 'notes\demo', '-Force')
     Check '-o works and gets .md' ($r.Code -eq 0 -and (Test-Path (Join-Path $d 'notes\demo.md'))) $r
 

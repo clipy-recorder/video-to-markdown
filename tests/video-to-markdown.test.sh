@@ -112,6 +112,18 @@ C="$WORK/c"; mkdir -p "$C/clash"; echo keep >"$C/clash/keep.txt"
 run "$C" -- "$D/My Demo (take 2).mp4" -o clash.md --force
 check "--force never deletes a folder that is not a bundle" '[ "$CODE" -eq 1 ] && [ -f "$C/clash/keep.txt" ]'
 
+mkdir "$C/clash/recording.arec"
+run "$C" -- "$D/My Demo (take 2).mp4" -o clash.md --force
+check "--force refuses a directory named recording.arec" '[ "$CODE" -eq 1 ] && grep -q "not a video-to-markdown bundle" <<<"$ERR" && [ -d "$C/clash/recording.arec" ] && [ -f "$C/clash/keep.txt" ] && [ ! -e "$C/clash.md" ]'
+
+mkdir "$C/linked"; echo keep >"$C/linked/keep.txt"
+ln -s keep.txt "$C/linked/recording.arec"
+run "$C" -- "$D/My Demo (take 2).mp4" -o linked.md --force
+check "--force refuses a symlink named recording.arec" '[ "$CODE" -eq 1 ] && [ -L "$C/linked/recording.arec" ] && [ -f "$C/linked/keep.txt" ]'
+
+run "$D" -- "My Demo (take 2).mp4" --force
+check "--force replaces a bundle with a regular recording.arec" '[ "$CODE" -eq 0 ] && [ -f "$D/my-demo-take-2/recording.arec" ]'
+
 run "$C" -- "$D/missing.mp4"
 check "a missing file is refused" '[ "$CODE" -eq 1 ] && grep -q "no such file" <<<"$ERR" && [ ! -s "$CALLS" ]'
 run "$C" --
