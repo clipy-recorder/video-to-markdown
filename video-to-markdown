@@ -181,7 +181,11 @@ const slug = slugify(title) || slugify(fromSource()) || "video";
 
 const md = md0 || path.join(parent, slug + ".md");
 const bundle = bundle0 || path.join(path.dirname(md), path.basename(md).replace(/\.(md|markdown)$/, ""));
-const isOurs = (dir) => fs.existsSync(path.join(dir, "recording.arec"));
+const isOurs = (dir) => {
+  // Inspect the marker itself without following a symlink before recursive removal.
+  try { return fs.lstatSync(path.join(dir, "recording.arec")).isFile(); }
+  catch { return false; }
+};
 if (fs.existsSync(md) && force !== "1") fail(md + " already exists. Add --force to replace it, or choose another name with -o.");
 if (fs.existsSync(bundle)) {
   if (force !== "1") fail(bundle + " already exists. Add --force to replace it, or choose another folder with --output.");
