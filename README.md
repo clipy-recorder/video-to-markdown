@@ -235,6 +235,16 @@ Free, open source (Apache-2.0), no account and no API key.
 You can. This adds structure an agent can rely on (timestamps, moments, screenshots, instructions on how to
 cite them) and works the same for YouTube, Loom and your own recordings.
 
+## Learn more
+
+- [YouTube to agent context](https://clipy.online/youtube-to-agent-context): what an AI agent does with the result.
+- [Can AI watch videos?](https://clipy.online/learn/can-ai-watch-videos) What ChatGPT, Claude, Gemini and others
+  take today.
+- [Video to text](https://clipy.online/tools/video-to-text): the same idea in your browser, for one file.
+
+Making the video yourself? Record it with [Clipy](https://clipy.online), the AI screen recorder, and the
+transcript and a screenshot of each key moment are already there: 7-day free trial, no card needed.
+
 ## Troubleshooting
 
 - `npx -y @clipy/cli@latest doctor --local` checks local mode and prints a fix for anything missing.
