@@ -58,6 +58,7 @@ check "bundle sits next to it" '[ -f "$D/my-demo-take-2/recording.arec" ] && [ -
 check "image links point into the bundle" 'grep -qF "](my-demo-take-2/frames/000000006000.jpg)" "$D/my-demo-take-2.md"'
 check "frame_url points into the bundle" 'grep -qF "\"frame_url\": \"my-demo-take-2/frames/000000006000.jpg\"" "$D/my-demo-take-2.md"'
 check "web links and anchors are left alone" 'grep -qF "](https://arecformat.org/spec)" "$D/my-demo-take-2.md" && grep -qF "](#transcript)" "$D/my-demo-take-2.md"'
+check "transcript text is not rewritten" 'grep -qF "items[0](x)" "$D/my-demo-take-2.md"'
 check "status.json points at the moved recording.arec" 'grep -qF "\"arecPath\": \"$D/my-demo-take-2/recording.arec\"" "$D/my-demo-take-2/status.json"'
 check "no staging folder is left behind" '! ls -a "$D" | grep -q "^\.video-to-markdown\."'
 check "it says what it wrote" 'grep -q "Wrote my-demo-take-2.md (bundle: my-demo-take-2/, 1 screenshot)" <<<"$ERR"'

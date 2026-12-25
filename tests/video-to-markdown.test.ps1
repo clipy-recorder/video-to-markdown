@@ -66,6 +66,7 @@ try {
     Check 'image links point into the bundle' ($text.Contains('](my-demo-take-2/frames/000000006000.jpg)')) $r
     Check 'frame_url points into the bundle' ($text.Contains('"frame_url": "my-demo-take-2/frames/000000006000.jpg"')) $r
     Check 'web links and anchors are left alone' ($text.Contains('](https://arecformat.org/spec)') -and $text.Contains('](#transcript)')) $r
+    Check 'transcript text is not rewritten' ($text.Contains('items[0](x)')) $r
     Check 'no staging folder is left behind' (-not (Get-ChildItem -Force $d | Where-Object { $_.Name -like '.video-to-markdown.*' })) $r
 
     $r = Invoke-Tool $d @('My Demo (take 2).mp4')

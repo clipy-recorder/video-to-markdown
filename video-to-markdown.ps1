@@ -214,7 +214,7 @@ Environment:
             if ($p -match '^([a-zA-Z][a-zA-Z0-9+.-]*:|/|#)') { return $p }
             return "$rel/$p"
         }
-        $out = [regex]::Replace($arec, '\]\(([^)\s]+)\)', [System.Text.RegularExpressions.MatchEvaluator] { param($m) '](' + (& $relink $m.Groups[1].Value) + ')' })
+        $out = [regex]::Replace($arec, '(?m)(?<!^> \[.*)\]\(([^)\s]+)\)', [System.Text.RegularExpressions.MatchEvaluator] { param($m) '](' + (& $relink $m.Groups[1].Value) + ')' })
         $out = [regex]::Replace($out, '("frame_url":\s*")([^"]+)(")', [System.Text.RegularExpressions.MatchEvaluator] { param($m) $m.Groups[1].Value + (& $relink $m.Groups[2].Value) + $m.Groups[3].Value })
         [System.IO.File]::WriteAllText($mdPath, $out, $utf8)
 

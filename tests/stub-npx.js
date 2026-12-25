@@ -33,7 +33,7 @@ const arec = (heading) => [
   "- Spec: [AREC](https://arecformat.org/spec), see [below](#transcript)", "",
   "```json", "[", '  { "t_ms": 6000, "frame_url": "frames/000000006000.jpg" }', "]", "```", "",
   "![Screenshot at 00:00:06.000](frames/000000006000.jpg)", "",
-  "## Transcript", "", "> [00:00:00.500] Hello.", "",
+  "## Transcript", "", "> [00:00:00.500] Hello.", "> [00:00:04.000] Type items[0](x) here.", "",
 ].join("\n");
 
 if (args.includes("--local")) {
