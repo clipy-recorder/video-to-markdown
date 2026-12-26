@@ -68,6 +68,9 @@ check "an existing result is refused" '[ "$CODE" -eq 1 ] && grep -q "already exi
 run "$D" -- "My Demo (take 2).mp4" -o "My Demo (take 2)" --force
 check "-o without .md gets .md, and --force replaces" '[ "$CODE" -eq 0 ] && [ -f "$D/My Demo (take 2).md" ]'
 
+run "$D" -- "My Demo (take 2).mp4" -o UP.MD
+check "-o accepts an uppercase .MD" '[ "$CODE" -eq 0 ] && [ -f "$D/UP.MD" ] && [ -d "$D/UP" ]'
+
 run "$D" -- "My Demo (take 2).mp4" -o my-demo-take-2.md
 check "-o to an existing file is refused before importing" '[ "$CODE" -eq 1 ] && [ ! -s "$CALLS" ]'
 

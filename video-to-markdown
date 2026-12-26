@@ -103,7 +103,7 @@ fi
 abspath() { node -e 'process.stdout.write(require("path").resolve(process.argv[1]))' "$1"; }
 
 if [ -n "$MD" ]; then
-  case "$MD" in *.md | *.markdown) ;; *) MD="$MD.md" ;; esac
+  case "$MD" in *.[mM][dD] | *.[mM][aA][rR][kK][dD][oO][wW][nN]) ;; *) MD="$MD.md" ;; esac
   MD="$(abspath "$MD")"
   PARENT="$(dirname "$MD")"
   if [ -e "$MD" ] && [ "$FORCE" -eq 0 ]; then
@@ -180,7 +180,7 @@ const fromSource = () => {
 const slug = slugify(title) || slugify(fromSource()) || "video";
 
 const md = md0 || path.join(parent, slug + ".md");
-const bundle = bundle0 || path.join(path.dirname(md), path.basename(md).replace(/\.(md|markdown)$/, ""));
+const bundle = bundle0 || path.join(path.dirname(md), path.basename(md).replace(/\.(md|markdown)$/i, ""));
 const isOurs = (dir) => fs.existsSync(path.join(dir, "recording.arec"));
 if (fs.existsSync(md) && force !== "1") fail(md + " already exists. Add --force to replace it, or choose another name with -o.");
 if (fs.existsSync(bundle)) {
