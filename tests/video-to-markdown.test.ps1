@@ -100,6 +100,36 @@ try {
     $r = Invoke-Tool $f @((Join-Path $d 'missing.mp4'))
     Check 'a missing file is refused' ($r.Code -eq 1 -and $r.Err -match 'no such file' -and $r.Calls.Count -eq 0) $r
 
+    # -Screenshots imports a YouTube video twice: once to find the moments, once to cut them.
+    $s = Join-Path $work 's'; $yt = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+    $r = Invoke-Tool $s @($yt, '-Screenshots', '-o', 'demo.md')
+    $text = if (Test-Path (Join-Path $s 'demo.md')) { Get-Content -Raw (Join-Path $s 'demo.md') } else { '' }
+    Check '-Screenshots cuts a frame at each moment that needs one' ($r.Code -eq 0 -and $r.Calls.Count -eq 2 -and $r.Calls[1].EndsWith('--frame-at 6,65')) $r
+    Check 'a screenshot is shown, with a link to that moment' ($text.Contains("![frame at 01:05](demo/frames/000000.jpg)`n[Watch from 01:05](https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=65s)`n")) $r
+    Check 'the list of frames points into the bundle' ($text.Contains('`demo/frames/000000.jpg`')) $r
+    $r = Invoke-Tool $s @($yt, '-o', 'plain.md')
+    Check 'without -Screenshots nothing changes' ($r.Calls.Count -eq 1 -and -not (Get-Content -Raw (Join-Path $s 'plain.md')).Contains('Watch from')) $r
+    $r = Invoke-Tool $s @($yt, '-Screenshots', '-o', 'none.md') @{ STUB_MODE = 'no-gaps' }
+    Check 'no such moment: transcript only, and it says so' ($r.Code -eq 0 -and $r.Calls.Count -eq 1 -and $r.Err -match 'warning: no moment') $r
+    $r = Invoke-Tool $s @($yt, '-Screenshots', '-o', 'kept.md', '-Json') @{ STUB_MODE = 'frames-fail' }
+    $o = $null; try { $o = $r.Out | ConvertFrom-Json } catch { $o = $null }
+    Check 'if the screenshots fail, the transcript is kept' ($o -and $o.ok -and $o.frames -eq 0 -and "$($o.warnings)" -match 'could not be added' -and (Test-Path (Join-Path $s 'kept.md'))) $r
+    $r = Invoke-Tool $s @('https://www.loom.com/share/0123456789abcdef0123456789abcdef', '-Screenshots')
+    Check '-Screenshots with a Loom link exits 2' ($r.Code -eq 2 -and $r.Calls.Count -eq 0) $r
+    $r = Invoke-Tool $s @((Join-Path $d 'My Demo (take 2).mp4'), '-Screenshots', '-o', 'file.md')
+    Check 'a video file has screenshots anyway: one import' ($r.Code -eq 0 -and $r.Calls.Count -eq 1) $r
+
+    # Written as code points: Windows PowerShell 5.1 does not read this file as UTF-8.
+    $h = Join-Path $work 'h'; New-Item -ItemType Directory -Path $h | Out-Null
+    $meeting = -join [char[]](0x92E, 0x940, 0x91F, 0x93F, 0x902, 0x917)
+    $python = (-join [char[]](0x92A, 0x93E, 0x907, 0x925, 0x928)) + '-' + (-join [char[]](0x92D, 0x93E, 0x917)) + '-1'
+    Set-Content -LiteralPath (Join-Path $h "$meeting.mp4") -Value 'video'
+    $r = Invoke-Tool $h @("$meeting.mp4")
+    Check 'a Hindi file name is kept' ($r.Code -eq 0 -and (Test-Path -LiteralPath (Join-Path $h "$meeting.md"))) $r
+    $r = Invoke-Tool $h @($yt, '-Json') @{ STUB_MODE = 'hindi' }
+    $o = $null; try { $o = $r.Out | ConvertFrom-Json } catch { $o = $null }
+    Check 'a Hindi video title is kept, also in -Json' ($o -and $o.markdown -eq (Join-Path $h "$python.md") -and (Test-Path -LiteralPath $o.markdown)) $r
+
     $r = Invoke-Tool $f @('-Version')
     Check '-Version' ($r.Code -eq 0 -and $r.Out -match '^video-to-markdown \d') $r
 }

@@ -35,6 +35,8 @@ Options:
       --title TEXT     Title for the document (default: the video's title)
       --language CODE  Caption or transcription language, e.g. es (default: en)
       --transcript F   Use your own captions: a .vtt, .srt or transcript.json
+      --screenshots    YouTube: add a screenshot where the speaker points at
+                       something on screen (needs ffmpeg, downloads the video)
       --force          Replace an existing Markdown file and bundle
       --json           Print one JSON object with the paths instead of text
   -h, --help           Show this help
@@ -57,6 +59,7 @@ BUNDLE=""
 TITLE=""
 LANGUAGE=""
 TRANSCRIPT=""
+SCREENSHOTS=0
 FORCE=0
 JSON=0
 
@@ -74,6 +77,7 @@ while [ $# -gt 0 ]; do
     --language=*) LANGUAGE="${1#--language=}" ;;
     --transcript) need_value "$@"; TRANSCRIPT="$2"; shift ;;
     --transcript=*) TRANSCRIPT="${1#--transcript=}" ;;
+    --screenshots) SCREENSHOTS=1 ;;
     --force) FORCE=1 ;;
     --json) JSON=1 ;;
     -h | --help) usage; exit 0 ;;
@@ -95,6 +99,12 @@ case "$SOURCE" in
   *)
     [ -f "$SOURCE" ] || die "no such file: $SOURCE"
     KIND="file" ;;
+esac
+# A video file always gets screenshots, so only a link needs the option.
+[ "$KIND" = "url" ] || SCREENSHOTS=0
+case "$SCREENSHOTS$SOURCE" in
+  1*youtube.com/* | 1*youtu.be/* | 0*) ;;
+  *) die "--screenshots works with YouTube links only" 2 ;;
 esac
 if [ -n "$TRANSCRIPT" ]; then
   [ -f "$TRANSCRIPT" ] || die "no such caption file: $TRANSCRIPT"
@@ -139,6 +149,24 @@ fi
 set +e
 RESULT="$(npx -y "$CLI_PACKAGE" "${args[@]}" </dev/null)"
 STATUS=$?
+
+# The first import finds the moments where the speaker points at something ("look
+# here"). The second one cuts a frame at each. If it fails, the first result stays.
+SCREENSHOT_WARNING=""
+if [ "$SCREENSHOTS" -eq 1 ] && [ "$STATUS" -eq 0 ]; then
+  TIMES="$(node -e '
+    const manifest = require(require("path").join(JSON.parse(process.argv[1]).bundlePath, "manifest.json"));
+    process.stdout.write(manifest.sufficiency.gaps.map((g) => Math.floor(g.timestampMs / 1000)).join());
+  ' "$RESULT" 2>/dev/null)"
+  if [ -z "$TIMES" ]; then
+    SCREENSHOT_WARNING="no moment that needs a screenshot was found"
+  elif WITH_FRAMES="$(npx -y "$CLI_PACKAGE" "${args[@]}" --frame-at "$TIMES" </dev/null)"; then
+    RESULT="$WITH_FRAMES"
+  else
+    SCREENSHOT_WARNING="the screenshots could not be added, so this is the transcript only"
+  fi
+fi
+export SCREENSHOT_WARNING
 set -e
 
 # Everything else (reading the CLI's JSON, naming, moving, rewriting links)
@@ -168,8 +196,9 @@ const arec = fs.readFileSync(arecPath, "utf8");
 const isUrl = /^https?:\/\//i.test(source);
 const heading = (arec.match(/^# (.+)$/m) || [])[1];
 const title = title0 || (isUrl ? r.title || heading || "" : "");
-const slugify = (s) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
-  .replace(/\.(mp4|mov|m4v|webm|mkv|avi)$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "");
+// Letters and digits of any language stay; only a to z lose their accents (é to e).
+const slugify = (s) => s.normalize("NFKD").toLowerCase().replace(/(?<=[a-z])[\u0300-\u036f]+/g, "").normalize("NFC")
+  .replace(/\.(mp4|mov|m4v|webm|mkv|avi)$/, "").replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "");
 const fromSource = () => {
   const yt = source.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{6,})/);
   if (yt) return "youtube-" + yt[1];
@@ -206,13 +235,23 @@ try {
 let rel = path.relative(path.dirname(md), bundle).split(path.sep).join("/");
 if (rel === "") rel = ".";
 const relink = (p) => /^([a-z][a-z0-9+.-]*:|\/|#)/i.test(p) ? p : rel + "/" + p;
+// Under each frame of a YouTube video, link to that moment of the video.
+let video = "";
+try { video = JSON.parse(fs.readFileSync(path.join(bundle, "manifest.json"), "utf8")).source.canonicalUrl; } catch { /* a video file: nothing to link to */ }
+const watchLink = (line, time) => {
+  const seconds = time.split(":").reduce((sum, n) => sum * 60 + Number(n), 0);
+  return video ? line + "\n[Watch from " + time + "](" + video + "&t=" + seconds + "s)" : line;
+};
 const out = arec
+  .replace(/^!\[frame at ([\d:]+)\].*$/gm, watchLink)
+  .replace(/\x60frames\//g, "\x60" + rel + "/frames/")
   .replace(/\]\(([^)\s]+)\)/g, (m, p) => "](" + relink(p) + ")")
   .replace(/("frame_url":\s*")([^"]+)(")/g, (m, a, p, b) => a + relink(p) + b);
 fs.writeFileSync(md, out);
 
 const frames = fs.existsSync(path.join(bundle, "frames")) ? fs.readdirSync(path.join(bundle, "frames")).filter((f) => /\.(jpe?g|png|webp)$/i.test(f)).length : 0;
 const warnings = (r.warnings || []).map((w) => (typeof w === "string" ? w : w.error || JSON.stringify(w)));
+if (process.env.SCREENSHOT_WARNING) warnings.push(process.env.SCREENSHOT_WARNING);
 if (json === "1") {
   process.stdout.write(JSON.stringify({ ok: true, markdown: md, bundle, title: title || null, frames, warnings }) + "\n");
 } else {

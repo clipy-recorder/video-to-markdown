@@ -16,12 +16,13 @@
 # https://github.com/clipy-recorder/video-to-markdown (Apache-2.0)
 
 param(
-    [Parameter(Position = 0)][string]$Source = '',
+    [Parameter(Position = 0)][Alias('s')][string]$Source = '', # -S was short for it before -Screenshots existed
     [Alias('o')][string]$Md = '',
     [string]$Output = '',
     [string]$Title = '',
     [string]$Language = '',
     [string]$Transcript = '',
+    [switch]$Screenshots,
     [switch]$Force,
     [switch]$Json,
     [switch]$Help,
@@ -30,7 +31,7 @@ param(
 
 function Invoke-VideoToMarkdown {
     param([string]$Source, [string]$Md, [string]$Output, [string]$Title, [string]$Language,
-        [string]$Transcript, [bool]$Force, [bool]$Json, [bool]$Help, [bool]$Version)
+        [string]$Transcript, [bool]$Screenshots, [bool]$Force, [bool]$Json, [bool]$Help, [bool]$Version)
 
     $ErrorActionPreference = 'Stop'
     $toolVersion = '1.0.0'
@@ -51,6 +52,8 @@ Options:
   -Title TEXT          Title for the document (default: the video's title)
   -Language CODE       Caption or transcription language, e.g. es (default: en)
   -Transcript FILE     Use your own captions: a .vtt, .srt or transcript.json
+  -Screenshots         YouTube: add a screenshot where the speaker points at
+                       something on screen (needs ffmpeg, downloads the video)
   -Force               Replace an existing Markdown file and bundle
   -Json                Print one JSON object with the paths instead of text
   -Help                Show this help
@@ -67,12 +70,17 @@ Environment:
     }
     if ($Version) { Write-Output "video-to-markdown $toolVersion"; return 0 }
 
+    # Escaped, so that names in any language survive the console's code page.
+    function ConvertTo-AsciiJson($o) {
+        return [regex]::Replace(($o | ConvertTo-Json -Compress), '[^\x00-\x7F]', [System.Text.RegularExpressions.MatchEvaluator] { param($m) '\u{0:x4}' -f [int][char]$m.Value })
+    }
+
     function Fail([string]$message, [string]$code = '', [string]$remediation = '', [int]$exitCode = 1) {
         if ($Json) {
             $o = [ordered]@{ ok = $false; error = $message }
             if ($code) { $o.code = $code }
             if ($remediation) { $o.remediation = $remediation }
-            Write-Output ($o | ConvertTo-Json -Compress)
+            Write-Output (ConvertTo-AsciiJson $o)
         }
         else {
             [Console]::Error.WriteLine("video-to-markdown: $message")
@@ -87,6 +95,9 @@ Environment:
 
     $isUrl = $Source -match '^https?://'
     if (-not $isUrl -and -not (Test-Path -LiteralPath $Source -PathType Leaf)) { return (Fail "no such file: $Source") }
+    # A video file always gets screenshots, so only a link needs the option.
+    if (-not $isUrl) { $Screenshots = $false }
+    if ($Screenshots -and $Source -notmatch 'youtube\.com/|youtu\.be/') { return (Fail '-Screenshots works with YouTube links only' -exitCode 2) }
     if ($Transcript -and -not (Test-Path -LiteralPath $Transcript -PathType Leaf)) { return (Fail "no such caption file: $Transcript") }
 
     $cwd = (Get-Location).ProviderPath
@@ -107,6 +118,8 @@ Environment:
     $staging = Join-Path $parent ('.video-to-markdown.' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Path $staging | Out-Null
     $savedLanguage = $env:CLIPY_TRANSCRIBE_LANGUAGE
+    $savedEncoding = [Console]::OutputEncoding
+    $utf8 = New-Object System.Text.UTF8Encoding $false
     try {
         $cliArgs = @('-y', $cliPackage, 'context', 'import', $Source, '--json')
         if (-not $isUrl) {
@@ -126,6 +139,8 @@ Environment:
         if ($Transcript) { $cliArgs += @('--transcript', (Resolve-Full $Transcript)) }
 
         if (-not $Json) { [Console]::Error.WriteLine("Turning $Source into Markdown with the Clipy CLI...") }
+        # The CLI prints UTF-8. Without this, Windows PowerShell 5.1 garbles the title.
+        try { [Console]::OutputEncoding = $utf8 } catch { Write-Verbose "No console to set: $_" }
         $raw = (@() | & npx @cliArgs) -join "`n"
         $status = $LASTEXITCODE
 
@@ -136,12 +151,29 @@ Environment:
             return (Fail $msg ([string]$r.code) ([string]$r.remediation))
         }
 
+        # The first import finds the moments where the speaker points at something ("look
+        # here"). The second one cuts a frame at each. If it fails, the first result stays.
+        $screenshotWarning = ''
+        if ($Screenshots) {
+            $times = ''
+            $manifestFile = Join-Path ([string]$r.bundlePath) 'manifest.json'
+            if (Test-Path -LiteralPath $manifestFile) {
+                $manifest = [System.IO.File]::ReadAllText($manifestFile, $utf8) | ConvertFrom-Json
+                $times = @($manifest.sufficiency.gaps | Where-Object { $_ } | ForEach-Object { [math]::Floor($_.timestampMs / 1000) }) -join ','
+            }
+            if (-not $times) { $screenshotWarning = 'no moment that needs a screenshot was found' }
+            else {
+                $raw = (@() | & npx @cliArgs --frame-at $times) -join "`n"
+                if ($LASTEXITCODE -eq 0) { $r = $raw | ConvertFrom-Json }
+                else { $screenshotWarning = 'the screenshots could not be added, so this is the transcript only' }
+            }
+        }
+
         $builtDir = if ($r.dir) { [string]$r.dir } else { [string]$r.bundlePath }
         $arecPath = if ($r.arec) { [string]$r.arec } elseif ($r.contextPath) { [string]$r.contextPath } elseif ($builtDir) { Join-Path $builtDir 'recording.arec' } else { '' }
         if (-not $builtDir -or -not $arecPath -or -not (Test-Path -LiteralPath $arecPath)) {
             return (Fail 'the Clipy CLI reported success but no recording.arec was found')
         }
-        $utf8 = New-Object System.Text.UTF8Encoding $false
         $arec = [System.IO.File]::ReadAllText($arecPath, $utf8)
 
         # A URL import knows the title of the video. A local file import does not
@@ -151,15 +183,11 @@ Environment:
         if ($hm.Success) { $heading = $hm.Groups[1].Value.Trim() }
         $docTitle = if ($Title) { $Title } elseif ($isUrl) { if ($r.title) { [string]$r.title } else { $heading } } else { '' }
 
+        # Letters and digits of any language stay; only a to z lose their accents.
         function ConvertTo-Slug([string]$s) {
-            if (-not $s) { return '' }
-            $d = $s.Normalize([System.Text.NormalizationForm]::FormD)
-            $sb = New-Object System.Text.StringBuilder
-            foreach ($ch in $d.ToCharArray()) {
-                if ([System.Globalization.CharUnicodeInfo]::GetUnicodeCategory($ch) -ne [System.Globalization.UnicodeCategory]::NonSpacingMark) { [void]$sb.Append($ch) }
-            }
-            $t = $sb.ToString().ToLowerInvariant() -replace '\.(mp4|mov|m4v|webm|mkv|avi)$', ''
-            $t = ($t -replace '[^a-z0-9]+', '-').Trim('-')
+            $t = $s.Normalize([System.Text.NormalizationForm]::FormKD).ToLowerInvariant() -replace '(?<=[a-z])[\u0300-\u036f]+', ''
+            $t = $t.Normalize() -replace '\.(mp4|mov|m4v|webm|mkv|avi)$', ''
+            $t = ($t -replace '[^\p{L}\p{M}\p{N}]+', '-').Trim('-')
             if ($t.Length -gt 60) { $t = $t.Substring(0, 60).TrimEnd('-') }
             return $t
         }
@@ -214,7 +242,19 @@ Environment:
             if ($p -match '^([a-zA-Z][a-zA-Z0-9+.-]*:|/|#)') { return $p }
             return "$rel/$p"
         }
-        $out = [regex]::Replace($arec, '\]\(([^)\s]+)\)', [System.Text.RegularExpressions.MatchEvaluator] { param($m) '](' + (& $relink $m.Groups[1].Value) + ')' })
+        # Under each frame of a YouTube video, link to that moment of the video.
+        $manifestFile = Join-Path $bundle 'manifest.json'
+        $video = if (Test-Path -LiteralPath $manifestFile) { ([System.IO.File]::ReadAllText($manifestFile, $utf8) | ConvertFrom-Json).source.canonicalUrl } else { '' }
+        $watchLink = {
+            param($m)
+            if (-not $video) { return $m.Value }
+            $seconds = 0
+            foreach ($n in $m.Groups[1].Value.Split(':')) { $seconds = $seconds * 60 + [int]$n }
+            return "$($m.Value)`n[Watch from $($m.Groups[1].Value)]($video&t=${seconds}s)"
+        }
+        $out = [regex]::Replace($arec, '(?m)^!\[frame at ([\d:]+)\].*$', [System.Text.RegularExpressions.MatchEvaluator] $watchLink)
+        $out = $out.Replace('`frames/', "``$rel/frames/")
+        $out = [regex]::Replace($out, '\]\(([^)\s]+)\)', [System.Text.RegularExpressions.MatchEvaluator] { param($m) '](' + (& $relink $m.Groups[1].Value) + ')' })
         $out = [regex]::Replace($out, '("frame_url":\s*")([^"]+)(")', [System.Text.RegularExpressions.MatchEvaluator] { param($m) $m.Groups[1].Value + (& $relink $m.Groups[2].Value) + $m.Groups[3].Value })
         [System.IO.File]::WriteAllText($mdPath, $out, $utf8)
 
@@ -222,10 +262,11 @@ Environment:
         $frames = if (Test-Path -LiteralPath $framesDir) { @(Get-ChildItem -LiteralPath $framesDir -File | Where-Object { $_.Extension -match '^\.(jpe?g|png|webp)$' }).Count } else { 0 }
         $warnings = @()
         if ($r.warnings) { foreach ($w in $r.warnings) { $warnings += $(if ($w -is [string]) { $w } elseif ($w.error) { [string]$w.error } else { ($w | ConvertTo-Json -Compress) }) } }
+        if ($screenshotWarning) { $warnings += $screenshotWarning }
 
         if ($Json) {
             $titleOut = if ($docTitle) { $docTitle } else { $null }
-            Write-Output ([ordered]@{ ok = $true; markdown = $mdPath; bundle = $bundle; title = $titleOut; frames = $frames; warnings = $warnings } | ConvertTo-Json -Compress)
+            Write-Output (ConvertTo-AsciiJson ([ordered]@{ ok = $true; markdown = $mdPath; bundle = $bundle; title = $titleOut; frames = $frames; warnings = $warnings }))
         }
         else {
             foreach ($w in $warnings) { [Console]::Error.WriteLine("warning: $w") }
@@ -237,13 +278,14 @@ Environment:
     }
     finally {
         $env:CLIPY_TRANSCRIBE_LANGUAGE = $savedLanguage
+        if ([Console]::OutputEncoding.CodePage -ne $savedEncoding.CodePage) { [Console]::OutputEncoding = $savedEncoding }
         if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
 
 # The function's output is the result lines, then the exit code last.
 $results = @(Invoke-VideoToMarkdown -Source $Source -Md $Md -Output $Output -Title $Title -Language $Language -Transcript $Transcript `
-        -Force $Force.IsPresent -Json $Json.IsPresent -Help $Help.IsPresent -Version $Version.IsPresent)
+        -Screenshots $Screenshots.IsPresent -Force $Force.IsPresent -Json $Json.IsPresent -Help $Help.IsPresent -Version $Version.IsPresent)
 $exitCode = [int]$results[-1]
 if ($results.Count -gt 1) { $results[0..($results.Count - 2)] | ForEach-Object { Write-Output $_ } }
 

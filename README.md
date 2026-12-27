@@ -81,6 +81,9 @@ npx @clipy/cli@latest context import "https://www.youtube.com/watch?v=<id>"
 # A YouTube tutorial, in Spanish captions
 video-to-markdown "https://www.youtube.com/watch?v=<id>" --language es
 
+# A YouTube video, with screenshots of what the speaker points at
+video-to-markdown "https://www.youtube.com/watch?v=<id>" --screenshots
+
 # A Loom, saved into your docs with a title
 video-to-markdown "https://www.loom.com/share/<id>" -o docs/onboarding.md --title "Onboarding walkthrough"
 
@@ -99,11 +102,33 @@ video-to-markdown ./demo.mov --json
 | `--title TEXT` | Title for the document (default: the video's title; for files, the file name) |
 | `--language CODE` | Caption or transcription language, e.g. `es`, `de`, `ja` |
 | `--transcript FILE` | Use your own captions: `.vtt`, `.srt` or Clipy `transcript.json` |
+| `--screenshots` | YouTube only: add screenshots, each with a link to that moment (see [below](#screenshots-from-youtube)) |
 | `--force` | Replace an existing Markdown file and bundle (never a folder that isn't a bundle) |
 | `--json` | Print one JSON object with the paths, for scripts |
 | `CLIPY_CLI_VERSION=0.21.0` | Pin the Clipy CLI version |
 
-PowerShell uses the same names: `-o`, `-Output`, `-Title`, `-Language`, `-Transcript`, `-Force`, `-Json`.
+PowerShell uses the same names: `-o`, `-Output`, `-Title`, `-Language`, `-Transcript`, `-Screenshots`, `-Force`,
+`-Json`.
+
+## Screenshots from YouTube
+
+```bash
+video-to-markdown "https://www.youtube.com/watch?v=<id>" --screenshots
+```
+
+When the speaker says something like "look at this", the words alone are not enough. With `--screenshots` the
+Markdown shows the picture at that moment, and a link that opens the video there:
+
+```markdown
+![frame at 01:48](how-to/frames/000000.jpg)
+[Watch from 01:48](https://www.youtube.com/watch?v=<id>&t=108s)
+```
+
+- It needs [ffmpeg](https://ffmpeg.org): `brew install ffmpeg` on macOS, `winget install Gyan.FFmpeg` on
+  Windows. On Linux, Clipy downloads its own copy if there is none.
+- It is slower, because the video is downloaded to a temporary folder. The copy is deleted afterwards.
+- Clipy picks the moments from the words, so a video can get only a few screenshots, or none.
+- If the screenshots fail, you still get the transcript, and a warning.
 
 ## What the Markdown contains
 
@@ -139,14 +164,14 @@ And on disk:
 ```text
 checkout-bug-demo.md          ← the Markdown: hand this to your agent
 checkout-bug-demo/
-  frames/000000006000.jpg     ← one screenshot per key moment (video files only)
+  frames/000000006000.jpg     ← one screenshot per key moment (video files, or --screenshots)
   transcript.json             ← every segment with start and end times
   recording.mp4               ← a copy of the video (video files only)
   moments.json, metadata.json, status.json
 ```
 
 - **YouTube and Loom** give a transcript-only document: metadata, the timestamped transcript and
-  instructions for the agent. No video is downloaded.
+  instructions for the agent. No video is downloaded, unless you ask for `--screenshots` (YouTube only).
 - **Video files** also get key moments with a screenshot each. Without a model, those are evenly spaced
   overview frames. Add a local model (Ollama, LM Studio) or your own key and Clipy also picks moments from
   what is said ("this button", "it breaks here"); see
@@ -188,6 +213,7 @@ talk Claude through it, press stop.
   - the Clipy CLI from the npm registry (via `npx`);
   - for YouTube, Clipy's own copy of [yt-dlp](https://github.com/yt-dlp/yt-dlp), once, into
     `~/.clipy/bin` (Loom needs no yt-dlp);
+  - with `--screenshots`, a temporary copy of the YouTube video, deleted when the screenshots are cut;
   - for video files without `--transcript`, the on-device speech model (about 104 MB) and its engine
     (about 35 MB), which you download once yourself:
 
@@ -208,7 +234,7 @@ plus a folder with the files it links to.
 
 **How do I convert a YouTube video to Markdown?**
 `video-to-markdown "https://www.youtube.com/watch?v=<id>"`. It uses the video's captions, so it takes seconds
-and downloads no video.
+and downloads no video. Add `--screenshots` to also get pictures of the moments that need one.
 
 **Can I turn a screen recording into text or documentation?**
 Yes. Pass the recording file. Each key moment gets a screenshot next to the transcript, which is what an
