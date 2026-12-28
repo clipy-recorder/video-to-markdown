@@ -181,27 +181,6 @@ const slug = slugify(title) || slugify(fromSource()) || "video";
 
 const md = md0 || path.join(parent, slug + ".md");
 const bundle = bundle0 || path.join(path.dirname(md), path.basename(md).replace(/\.(md|markdown)$/, ""));
-const isOurs = (dir) => fs.existsSync(path.join(dir, "recording.arec"));
-if (fs.existsSync(md) && force !== "1") fail(md + " already exists. Add --force to replace it, or choose another name with -o.");
-if (fs.existsSync(bundle)) {
-  if (force !== "1") fail(bundle + " already exists. Add --force to replace it, or choose another folder with --output.");
-  if (!isOurs(bundle)) fail(bundle + " exists and is not a video-to-markdown bundle, so it was left alone. Choose another folder with --output.");
-  fs.rmSync(bundle, { recursive: true, force: true });
-}
-fs.mkdirSync(path.dirname(bundle), { recursive: true });
-try { fs.renameSync(builtDir, bundle); }
-catch { fs.cpSync(builtDir, bundle, { recursive: true }); fs.rmSync(builtDir, { recursive: true, force: true }); }
-
-// status.json records where the CLI wrote recording.arec: point it at the new place.
-const statusFile = path.join(bundle, "status.json");
-try {
-  const st = JSON.parse(fs.readFileSync(statusFile, "utf8"));
-  if (typeof st.arecPath === "string") {
-    st.arecPath = path.join(bundle, "recording.arec");
-    fs.writeFileSync(statusFile, JSON.stringify(st, null, 2) + "\n");
-  }
-} catch { /* no status.json (URL imports): nothing to update */ }
-
 // Point relative links at the bundle folder, as seen from the Markdown file.
 let rel = path.relative(path.dirname(md), bundle).split(path.sep).join("/");
 if (rel === "") rel = ".";
@@ -209,10 +188,95 @@ const relink = (p) => /^([a-z][a-z0-9+.-]*:|\/|#)/i.test(p) ? p : rel + "/" + p;
 const out = arec
   .replace(/\]\(([^)\s]+)\)/g, (m, p) => "](" + relink(p) + ")")
   .replace(/("frame_url":\s*")([^"]+)(")/g, (m, a, p, b) => a + relink(p) + b);
-fs.writeFileSync(md, out);
-
-const frames = fs.existsSync(path.join(bundle, "frames")) ? fs.readdirSync(path.join(bundle, "frames")).filter((f) => /\.(jpe?g|png|webp)$/i.test(f)).length : 0;
+const bundleParent = path.dirname(bundle);
+const containsPath = (dir, target) => {
+  const rel = path.relative(dir, target);
+  return !path.isAbsolute(rel) && rel.split(path.sep)[0] !== "..";
+};
 const warnings = (r.warnings || []).map((w) => (typeof w === "string" ? w : w.error || JSON.stringify(w)));
+let publicationDir;
+let previousBundle;
+let nextBundle;
+let replacedBundle = false;
+let publishedBundle = false;
+let publicationError;
+let recoveryDir;
+let frames;
+try {
+  const existingMd = fs.lstatSync(md, { throwIfNoEntry: false });
+  if (existingMd && force !== "1") throw new Error(md + " already exists. Add --force to replace it, or choose another name with -o.");
+  if (existingMd && !existingMd.isFile()) throw new Error(md + " is not a regular file.");
+  const existingBundle = fs.lstatSync(bundle, { throwIfNoEntry: false });
+  if (existingBundle && force !== "1") throw new Error(bundle + " already exists. Add --force to replace it, or choose another folder with --output.");
+  if (existingBundle && (!existingBundle.isDirectory() || !fs.existsSync(path.join(bundle, "recording.arec")))) {
+    throw new Error(bundle + " exists and is not a video-to-markdown bundle, so it was left alone. Choose another folder with --output.");
+  }
+
+  if (containsPath(bundle, md) || containsPath(md, bundle)) {
+    throw new Error("the Markdown and bundle paths overlap.");
+  }
+  fs.mkdirSync(bundleParent, { recursive: true });
+  const resolvedMd = path.join(fs.realpathSync(path.dirname(md)), path.basename(md));
+  const resolvedBundle = path.join(fs.realpathSync(bundleParent), path.basename(bundle));
+  if (containsPath(resolvedBundle, resolvedMd) || containsPath(resolvedMd, resolvedBundle)) {
+    throw new Error("the Markdown and bundle paths overlap.");
+  }
+
+  // Prepare both outputs on their destination filesystems before moving any old files.
+  publicationDir = fs.mkdtempSync(path.join(bundleParent, ".video-to-markdown.publish-"));
+  nextBundle = path.join(publicationDir, "next");
+  previousBundle = path.join(publicationDir, "previous");
+  const nextMd = path.join(fs.mkdtempSync(path.join(staging, "publish-")), "recording.md");
+  fs.writeFileSync(nextMd, out);
+  try { fs.renameSync(builtDir, nextBundle); }
+  catch (err) {
+    if (err.code !== "EXDEV") throw err;
+    fs.cpSync(builtDir, nextBundle, { recursive: true });
+  }
+
+  const statusFile = path.join(nextBundle, "status.json");
+  try {
+    const st = JSON.parse(fs.readFileSync(statusFile, "utf8"));
+    if (typeof st.arecPath === "string") {
+      st.arecPath = path.join(bundle, "recording.arec");
+      fs.writeFileSync(statusFile, JSON.stringify(st, null, 2) + "\n");
+    }
+  } catch { /* status.json is optional */ }
+  const framesDir = path.join(nextBundle, "frames");
+  frames = fs.existsSync(framesDir) ? fs.readdirSync(framesDir).filter((f) => /\.(jpe?g|png|webp)$/i.test(f)).length : 0;
+
+  if (existingBundle) {
+    fs.renameSync(bundle, previousBundle);
+    replacedBundle = true;
+  }
+  fs.renameSync(nextBundle, bundle);
+  publishedBundle = true;
+
+  // Replace the document last. A failed rename leaves the original file intact.
+  if (existingMd) {
+    if ((existingMd.mode & 0o222) === 0) throw new Error(md + " is read-only.");
+    fs.accessSync(md, fs.constants.W_OK);
+    fs.chmodSync(nextMd, existingMd.mode & 0o777);
+  } else if (fs.existsSync(md)) {
+    throw new Error(md + " appeared during publication.");
+  }
+  fs.renameSync(nextMd, md);
+} catch (err) {
+  publicationError = "could not publish the Markdown and bundle: " + err.message;
+  try {
+    if (publishedBundle) fs.renameSync(bundle, nextBundle);
+    if (replacedBundle) fs.renameSync(previousBundle, bundle);
+  } catch (rollbackError) {
+    recoveryDir = publicationDir;
+    publicationError += "\nRollback failed: " + rollbackError.message + "\nRecovery files are in " + recoveryDir;
+  }
+}
+if (publicationDir && !recoveryDir) {
+  try { fs.rmSync(publicationDir, { recursive: true, force: true }); }
+  catch (err) { warnings.push("could not clean up " + publicationDir + ": " + err.message); }
+}
+if (publicationError) fail(publicationError, recoveryDir ? { recovery: recoveryDir } : undefined);
+
 if (json === "1") {
   process.stdout.write(JSON.stringify({ ok: true, markdown: md, bundle, title: title || null, frames, warnings }) + "\n");
 } else {

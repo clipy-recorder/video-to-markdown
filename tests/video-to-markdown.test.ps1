@@ -88,6 +88,27 @@ try {
     $ntext = if (Test-Path (Join-Path $n 'notes\demo.md')) { Get-Content -Raw (Join-Path $n 'notes\demo.md') } else { '' }
     Check '-Output puts the bundle elsewhere, links follow' ($ntext.Contains('](../assets/videos/demo/frames/000000006000.jpg)')) $r
 
+    $rollback = Join-Path $work 'rollback'
+    $source = Join-Path $d 'My Demo (take 2).mp4'
+    $null = Invoke-Tool $rollback @($source, '-o', 'report.md', '-Title', 'Original')
+    $report = Join-Path $rollback 'report.md'
+    $arec = Join-Path $rollback 'report\recording.arec'
+    $notes = Join-Path $rollback 'report\user-notes.txt'
+    Set-Content -LiteralPath $notes -Value 'keep'
+    (Get-Item -LiteralPath $report).IsReadOnly = $true
+    try {
+        $r = Invoke-Tool $rollback @($source, '-o', 'report.md', '-Title', 'Replacement', '-Force', '-Json')
+        $o = $null; try { $o = $r.Out | ConvertFrom-Json } catch { $o = $null }
+        Check 'a read-only Markdown destination returns a publication error as JSON' ($r.Code -eq 1 -and $o -and -not $o.ok -and $o.error -match 'could not publish') $r
+        $oldBundle = (Get-Content -LiteralPath $arec) -ccontains '# Original'
+        $keptNotes = (Test-Path -LiteralPath $notes) -and (Get-Content -LiteralPath $notes) -ceq 'keep'
+        Check 'a failed forced conversion preserves the original Markdown and complete bundle' (((Get-Content -LiteralPath $report) -ccontains '# Original') -and $oldBundle -and $keptNotes) $r
+        Check 'a successful rollback leaves no temporary publication directory' (-not (Get-ChildItem -LiteralPath $rollback -Force -Filter '.video-to-markdown.*')) $r
+    }
+    finally { (Get-Item -LiteralPath $report).IsReadOnly = $false }
+    $r = Invoke-Tool $rollback @($source, '-o', 'report.md', '-Title', 'Replacement', '-Force', '-Json')
+    Check 'retrying with writable Markdown replaces both outputs' ($r.Code -eq 0 -and ((Get-Content -LiteralPath $report) -ccontains '# Replacement') -and ((Get-Content -LiteralPath $arec) -ccontains '# Replacement')) $r
+
     $f = Join-Path $work 'f'
     $r = Invoke-Tool $f @('https://www.youtube.com/watch?v=abcdefghijk') @{ STUB_MODE = 'fail' }
     Check 'a CLI failure exits 1 with its message' ($r.Code -eq 1 -and $r.Err -match 'no usable captions') $r

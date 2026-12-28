@@ -108,6 +108,19 @@ W="$WORK/w"
 run "$W" STUB_MODE=warn -- "$D/My Demo (take 2).mp4"
 check "CLI warnings are passed on" '[ "$CODE" -eq 0 ] && grep -q "warning: Transcription failed" <<<"$ERR"'
 
+R="$WORK/rollback"
+run "$R" -- "$D/My Demo (take 2).mp4" -o report.md --title Original
+echo keep >"$R/report/user-notes.txt"
+chmod a-w "$R/report.md"
+run "$R" -- "$D/My Demo (take 2).mp4" -o report.md --title Replacement --force --json
+check "a read-only Markdown destination returns a publication error as JSON" '[ "$CODE" -eq 1 ] && node -e "const r=JSON.parse(process.argv[1]); if(r.ok!==false||!r.error.includes(process.argv[2])) process.exit(1)" "$OUT" "could not publish"'
+check "a failed forced conversion preserves the original Markdown and complete bundle" 'grep -qxF "# Original" "$R/report.md" && grep -qxF "# Original" "$R/report/recording.arec" && grep -qxF keep "$R/report/user-notes.txt"'
+check "a successful rollback leaves no temporary publication directory" '! ls -a "$R" | grep -q "^\.video-to-markdown\."'
+chmod 600 "$R/report.md"
+run "$R" -- "$D/My Demo (take 2).mp4" -o report.md --title Replacement --force --json
+check "retrying with writable Markdown replaces both outputs" '[ "$CODE" -eq 0 ] && grep -qxF "# Replacement" "$R/report.md" && grep -qxF "# Replacement" "$R/report/recording.arec"'
+check "a successful replacement preserves the Markdown file permissions" 'node -e "if ((require(process.argv[1]).statSync(process.argv[2]).mode & 0o777) !== 0o600) process.exit(1)" fs "$R/report.md"'
+
 C="$WORK/c"; mkdir -p "$C/clash"; echo keep >"$C/clash/keep.txt"
 run "$C" -- "$D/My Demo (take 2).mp4" -o clash.md --force
 check "--force never deletes a folder that is not a bundle" '[ "$CODE" -eq 1 ] && [ -f "$C/clash/keep.txt" ]'
