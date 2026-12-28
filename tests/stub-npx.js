@@ -8,6 +8,7 @@ const fs = require("fs");
 const path = require("path");
 
 const args = process.argv.slice(2);
+if (process.env.V2M_TEST_ARGS_LOG) fs.writeFileSync(process.env.V2M_TEST_ARGS_LOG, JSON.stringify(args));
 if (process.env.CALLS) fs.appendFileSync(process.env.CALLS, "npx " + args.join(" ") + "\n");
 if (process.env.CALLS && process.env.CLIPY_TRANSCRIBE_LANGUAGE) {
   fs.appendFileSync(process.env.CALLS, "env CLIPY_TRANSCRIBE_LANGUAGE=" + process.env.CLIPY_TRANSCRIBE_LANGUAGE + "\n");
