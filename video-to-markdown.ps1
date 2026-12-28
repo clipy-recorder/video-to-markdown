@@ -107,7 +107,9 @@ Environment:
     $staging = Join-Path $parent ('.video-to-markdown.' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Path $staging | Out-Null
     $savedLanguage = $env:CLIPY_TRANSCRIBE_LANGUAGE
+    $savedEncoding = [Console]::OutputEncoding
     try {
+        [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
         $cliArgs = @('-y', $cliPackage, 'context', 'import', $Source, '--json')
         if (-not $isUrl) {
             # The folder name becomes the recording id inside the Markdown.
@@ -237,6 +239,7 @@ Environment:
     }
     finally {
         $env:CLIPY_TRANSCRIBE_LANGUAGE = $savedLanguage
+        [Console]::OutputEncoding = $savedEncoding
         if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
