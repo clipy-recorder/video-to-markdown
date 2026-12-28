@@ -120,8 +120,20 @@ run "$C" -- a.mp4 b.mp4
 check "two sources exit 2" '[ "$CODE" -eq 2 ]'
 run "$C" -- --bogus
 check "unknown option exits 2" '[ "$CODE" -eq 2 ]'
-run "$C" -- --title
-check "an option without its value exits 2" '[ "$CODE" -eq 2 ]'
+run "$C" -- "$D/My Demo (take 2).mp4" --title
+check "an option without its value exits 2" '[ "$CODE" -eq 2 ] && grep -q -- "--title needs a value" <<<"$ERR" && [ ! -s "$CALLS" ]'
+run "$C/missing-title" -- "$D/My Demo (take 2).mp4" --title --json
+check "a flag cannot stand in for an option value" '[ "$CODE" -eq 2 ] && grep -q -- "--title needs a value" <<<"$ERR" && [ ! -s "$CALLS" ]'
+run "$C/missing-output" -- "$D/My Demo (take 2).mp4" --output --md=report.md
+check "an option with an attached value cannot stand in for another value" '[ "$CODE" -eq 2 ] && grep -q -- "--output needs a value" <<<"$ERR" && [ ! -s "$CALLS" ]'
+run "$C/empty-output" -- "$D/My Demo (take 2).mp4" --output=
+check "an empty attached value exits 2" '[ "$CODE" -eq 2 ] && grep -q -- "--output needs a value" <<<"$ERR" && [ ! -s "$CALLS" ]'
+run "$C/empty-title" -- "$D/My Demo (take 2).mp4" --title ""
+check "an empty separate value exits 2" '[ "$CODE" -eq 2 ] && grep -q -- "--title needs a value" <<<"$ERR" && [ ! -s "$CALLS" ]'
+run "$C/literal-title" -- "$D/My Demo (take 2).mp4" --title=--json --json
+check "an explicit value may look like a flag" '[ "$CODE" -eq 0 ] && grep -qF -- "--title --json" "$CALLS" && grep -qF -- "\"title\":\"--json\"" <<<"$OUT"'
+run "$C/literal-output" -- "$D/My Demo (take 2).mp4" --output=--json --json
+check "an explicit bundle path may look like a flag" '[ "$CODE" -eq 0 ] && [ -f "$C/literal-output/--json/recording.arec" ]'
 run "$C" -- --version
 check "--version" '[ "$CODE" -eq 0 ] && grep -q "^video-to-markdown [0-9]" <<<"$OUT"'
 
