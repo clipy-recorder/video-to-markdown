@@ -78,6 +78,14 @@ check "URL import uses --output, not --local" 'grep -q -- "--output " "$CALLS" &
 check "URL import passes --language" 'grep -q -- "--language es" "$CALLS"'
 check "URL import is named after the video title" '[ -f "$U/how-to-deploy-a-cafe-demo.md" ] && [ -f "$U/how-to-deploy-a-cafe-demo/recording.arec" ]'
 
+UC="$WORK/uppercase"
+run "$UC" -- "HTTPS://www.youtube.com/watch?v=abcdefghijk"
+check "uppercase HTTPS scheme is recognized as URL" '[ "$CODE" -eq 0 ] && grep -qF "HTTPS://www.youtube.com/watch?v=abcdefghijk" "$CALLS"'
+
+MC="$WORK/mixedcase"
+run "$MC" -- "HtTpS://www.youtube.com/watch?v=abcdefghijk"
+check "mixed-case HTTPS scheme is recognized as URL" '[ "$CODE" -eq 0 ] && grep -qF "HtTpS://www.youtube.com/watch?v=abcdefghijk" "$CALLS"'
+
 run "$U" -- "https://www.loom.com/share/0123456789abcdef0123456789abcdef" --title "Sprint review" --json
 check "--json prints one object with the paths" 'node -e "const o=JSON.parse(process.argv[1]); if(!o.ok||!o.markdown.endsWith(\"sprint-review.md\")||!o.bundle.endsWith(\"sprint-review\")) process.exit(1)" "$OUT"'
 check "--title is passed to the CLI" 'grep -q -- "--title Sprint review" "$CALLS"'
