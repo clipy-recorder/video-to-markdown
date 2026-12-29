@@ -93,7 +93,14 @@ command -v npx >/dev/null 2>&1 || die "npx was not found. It ships with Node.js:
 case "$SOURCE" in
   http://* | https://*) KIND="url" ;;
   *)
-    [ -f "$SOURCE" ] || die "no such file: $SOURCE"
+      if [ ! -f "$SOURCE" ]; then
+      # A link copied from the address bar often has no https:// in front.
+      case "$SOURCE" in
+        www.* | youtube.com/* | *.youtube.com/* | youtu.be/* | loom.com/* | *.loom.com/*)
+          die "no such file: $SOURCE (if it is a link, add https:// in front: \"https://$SOURCE\")" ;;
+      esac
+      die "no such file: $SOURCE"
+    fi
     KIND="file" ;;
 esac
 if [ -n "$TRANSCRIPT" ]; then

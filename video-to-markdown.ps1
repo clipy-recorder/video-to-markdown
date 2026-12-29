@@ -86,7 +86,13 @@ Environment:
     if (-not (Get-Command npx -ErrorAction SilentlyContinue)) { return (Fail 'npx was not found. It ships with Node.js: https://nodejs.org') }
 
     $isUrl = $Source -match '^https?://'
-    if (-not $isUrl -and -not (Test-Path -LiteralPath $Source -PathType Leaf)) { return (Fail "no such file: $Source") }
+    if (-not $isUrl -and -not (Test-Path -LiteralPath $Source -PathType Leaf)) {
+        # A link copied from the address bar often has no https:// in front.
+        if ($Source -match '^(www\.|([\w-]+\.)?youtube\.com/|youtu\.be/|([\w-]+\.)?loom\.com/)') {
+            return (Fail "no such file: $Source (if it is a link, add https:// in front: `"https://$Source`")")
+        }
+        return (Fail "no such file: $Source")
+    }
     if ($Transcript -and -not (Test-Path -LiteralPath $Transcript -PathType Leaf)) { return (Fail "no such caption file: $Transcript") }
 
     $cwd = (Get-Location).ProviderPath

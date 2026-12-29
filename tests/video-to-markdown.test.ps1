@@ -99,6 +99,11 @@ try {
 
     $r = Invoke-Tool $f @((Join-Path $d 'missing.mp4'))
     Check 'a missing file is refused' ($r.Code -eq 1 -and $r.Err -match 'no such file' -and $r.Calls.Count -eq 0) $r
+    Check 'a missing file gets no link hint' ($r.Err -notmatch 'https://') $r
+    $r = Invoke-Tool $f @('www.youtube.com/watch?v=abcdefghijk')
+    Check 'a link without https:// gets a hint' ($r.Code -eq 1 -and $r.Err -match 'add https://' -and $r.Calls.Count -eq 0) $r
+    $r = Invoke-Tool $f @('youtu.be/abcdefghijk')
+    Check 'a short link without https:// gets a hint' ($r.Code -eq 1 -and $r.Err -match 'add https://' -and $r.Calls.Count -eq 0) $r
 
     $r = Invoke-Tool $f @('-Version')
     Check '-Version' ($r.Code -eq 0 -and $r.Out -match '^video-to-markdown \d') $r

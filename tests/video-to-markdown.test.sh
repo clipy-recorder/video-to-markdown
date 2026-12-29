@@ -114,6 +114,11 @@ check "--force never deletes a folder that is not a bundle" '[ "$CODE" -eq 1 ] &
 
 run "$C" -- "$D/missing.mp4"
 check "a missing file is refused" '[ "$CODE" -eq 1 ] && grep -q "no such file" <<<"$ERR" && [ ! -s "$CALLS" ]'
+check "a missing file gets no link hint" '! grep -q "https://" <<<"$ERR"'
+run "$C" -- "www.youtube.com/watch?v=abcdefghijk"
+check "a link without https:// gets a hint" '[ "$CODE" -eq 1 ] && grep -q "add https://" <<<"$ERR" && [ ! -s "$CALLS" ]'
+run "$C" -- "youtu.be/abcdefghijk"
+check "a short link without https:// gets a hint" '[ "$CODE" -eq 1 ] && grep -q "add https://" <<<"$ERR" && [ ! -s "$CALLS" ]'
 run "$C" --
 check "no source shows usage, exits 2" '[ "$CODE" -eq 2 ] && grep -q "Usage:" <<<"$ERR"'
 run "$C" -- a.mp4 b.mp4
