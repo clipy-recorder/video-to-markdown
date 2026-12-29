@@ -101,8 +101,16 @@ Environment:
         }
     }
     else { $parent = $cwd }
-    New-Item -ItemType Directory -Path $parent -Force | Out-Null
     if ($Output) { $Output = Resolve-Full $Output }
+    $bundleParent = if ($Output) { [System.IO.Path]::GetDirectoryName($Output) } else { $parent }
+    # A missing parent can be created, but an existing ancestor must be a directory.
+    while ($bundleParent -and -not (Test-Path -LiteralPath $bundleParent -PathType Container)) {
+        if (Test-Path -LiteralPath $bundleParent) {
+            return (Fail "cannot create bundle: $bundleParent is not a directory")
+        }
+        $bundleParent = [System.IO.Path]::GetDirectoryName($bundleParent)
+    }
+    New-Item -ItemType Directory -Path $parent -Force | Out-Null
 
     $staging = Join-Path $parent ('.video-to-markdown.' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Path $staging | Out-Null

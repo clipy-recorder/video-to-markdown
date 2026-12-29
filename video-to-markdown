@@ -112,8 +112,26 @@ if [ -n "$MD" ]; then
 else
   PARENT="$(pwd)"
 fi
+BUNDLE_PARENT="$PARENT"
+if [ -n "$BUNDLE" ]; then
+  BUNDLE="$(abspath "$BUNDLE")"
+  BUNDLE_PARENT="$(dirname "$BUNDLE")"
+fi
+# A missing parent can be created, but an existing ancestor must be a directory.
+while [ ! -d "$BUNDLE_PARENT" ]; do
+  if [ -e "$BUNDLE_PARENT" ]; then
+    message="cannot create bundle: $BUNDLE_PARENT is not a directory"
+    if [ "$JSON" -eq 1 ]; then
+      node -e 'console.log(JSON.stringify({ ok: false, error: process.argv[1] }))' "$message"
+      exit 1
+    fi
+    die "$message"
+  fi
+  ANCESTOR="$(dirname "$BUNDLE_PARENT")"
+  [ "$ANCESTOR" != "$BUNDLE_PARENT" ] || break
+  BUNDLE_PARENT="$ANCESTOR"
+done
 mkdir -p "$PARENT"
-[ -z "$BUNDLE" ] || BUNDLE="$(abspath "$BUNDLE")"
 
 # Build in a staging folder next to the result, then move it into place.
 STAGING="$(mktemp -d "$PARENT/.video-to-markdown.XXXXXX")"
