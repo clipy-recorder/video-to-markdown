@@ -102,6 +102,12 @@ try {
 
     $r = Invoke-Tool $f @('-Version')
     Check '-Version' ($r.Code -eq 0 -and $r.Out -match '^video-to-markdown \d') $r
+
+    # Non-English letters in file names (a Hindi word, written as character codes)
+    $name = -join [char[]](0x092E, 0x0947, 0x0930, 0x093E)
+    Set-Content -LiteralPath (Join-Path $d "$name.mp4") -Value 'video'
+    $r = Invoke-Tool $d @("$name.mp4")
+    Check 'non-English file name is kept' (Test-Path -LiteralPath (Join-Path $d "$name.md")) $r
 }
 finally {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue

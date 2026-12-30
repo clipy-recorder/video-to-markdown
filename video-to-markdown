@@ -124,7 +124,7 @@ args=(context import "$SOURCE" --json)
 if [ "$KIND" = "file" ]; then
   # The folder name becomes the recording id inside the Markdown.
   if [ -n "$MD" ]; then ID="$(basename "$MD")"; ID="${ID%.*}"; else ID="$(basename "$SOURCE")"; ID="${ID%.*}"; fi
-  ID="$(printf '%s' "$ID" | tr -c 'A-Za-z0-9._-' '-')"
+ID="$(printf '%s' "$ID" | tr -c 'A-Za-z0-9._-' '-')"
   args+=(--local --out "$STAGING/${ID:-video}")
   # Local transcription reads its language from this variable.
   [ -z "$LANGUAGE" ] || export CLIPY_TRANSCRIBE_LANGUAGE="$LANGUAGE"
@@ -168,8 +168,15 @@ const arec = fs.readFileSync(arecPath, "utf8");
 const isUrl = /^https?:\/\//i.test(source);
 const heading = (arec.match(/^# (.+)$/m) || [])[1];
 const title = title0 || (isUrl ? r.title || heading || "" : "");
-const slugify = (s) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
-  .replace(/\.(mp4|mov|m4v|webm|mkv|avi)$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "");
+const slugify = (s) => s.normalize("NFKD")
+  .replace(/([\p{Script=Latin}])\p{M}+/gu, "$1")
+  .normalize("NFC")
+  .toLowerCase()
+  .replace(/\.(mp4|mov|m4v|webm|mkv|avi)$/, "")
+  .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
+  .replace(/^-+|-+$/g, "")
+  .slice(0, 60)
+  .replace(/-+$/, "");
 const fromSource = () => {
   const yt = source.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{6,})/);
   if (yt) return "youtube-" + yt[1];
