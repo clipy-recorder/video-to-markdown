@@ -51,7 +51,7 @@ D="$WORK/a"; mkdir -p "$D"; echo video >"$D/My Demo (take 2).mp4"; echo WEBVTT >
 run "$D" -- "My Demo (take 2).mp4" --transcript demo.vtt
 check "file import exits 0" '[ "$CODE" -eq 0 ]'
 check "file import uses --local and --out" 'grep -q "context import My Demo (take 2).mp4 --json --local --out " "$CALLS"'
-check "file import passes the caption file as an absolute path" 'grep -q -- "--transcript $D/demo.vtt" "$CALLS"'
+check "file import passes the caption file as an absolute path" 'grep -Fq -- "--transcript $D/demo.vtt" "$CALLS" || grep -Fq -- "--transcript ${D//\//\\}/demo.vtt" "$CALLS"'
 check "file is named after the file" '[ -f "$D/my-demo-take-2.md" ]'
 check "stdout is the Markdown path" '[ "$OUT" = "$D/my-demo-take-2.md" ]'
 check "bundle sits next to it" '[ -f "$D/my-demo-take-2/recording.arec" ] && [ -f "$D/my-demo-take-2/frames/000000006000.jpg" ]'
@@ -124,6 +124,10 @@ run "$C" -- --title
 check "an option without its value exits 2" '[ "$CODE" -eq 2 ]'
 run "$C" -- --version
 check "--version" '[ "$CODE" -eq 0 ] && grep -q "^video-to-markdown [0-9]" <<<"$OUT"'
+
+B="$WORK/b"; mkdir -p "$B"; echo video >"$B/मेरा वीडियो.mp4"
+run "$B" -- "मेरा वीडियो.mp4"
+check "non-English file name is kept" '[ -f "$B/मेरा-वीडियो.md" ]'
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

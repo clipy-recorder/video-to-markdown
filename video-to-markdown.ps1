@@ -123,6 +123,7 @@ Environment:
             if ($Language) { $cliArgs += @('--language', $Language) }
         }
         if ($Title) { $cliArgs += @('--title', $Title) }
+        [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
         if ($Transcript) { $cliArgs += @('--transcript', (Resolve-Full $Transcript)) }
 
         if (-not $Json) { [Console]::Error.WriteLine("Turning $Source into Markdown with the Clipy CLI...") }
@@ -153,13 +154,9 @@ Environment:
 
         function ConvertTo-Slug([string]$s) {
             if (-not $s) { return '' }
-            $d = $s.Normalize([System.Text.NormalizationForm]::FormD)
-            $sb = New-Object System.Text.StringBuilder
-            foreach ($ch in $d.ToCharArray()) {
-                if ([System.Globalization.CharUnicodeInfo]::GetUnicodeCategory($ch) -ne [System.Globalization.UnicodeCategory]::NonSpacingMark) { [void]$sb.Append($ch) }
-            }
-            $t = $sb.ToString().ToLowerInvariant() -replace '\.(mp4|mov|m4v|webm|mkv|avi)$', ''
-            $t = ($t -replace '[^a-z0-9]+', '-').Trim('-')
+            $d = $s.Normalize([System.Text.NormalizationForm]::FormD) -replace '[\u0300-\u036f]', ''
+            $t = $d.Normalize([System.Text.NormalizationForm]::FormC).ToLowerInvariant() -replace '\.(mp4|mov|m4v|webm|mkv|avi)$', ''
+            $t = ($t -replace '[^\p{L}\p{M}\p{N}]+', '-').Trim('-')
             if ($t.Length -gt 60) { $t = $t.Substring(0, 60).TrimEnd('-') }
             return $t
         }
