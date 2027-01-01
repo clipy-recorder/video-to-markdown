@@ -205,10 +205,12 @@ try {
 // Point relative links at the bundle folder, as seen from the Markdown file.
 let rel = path.relative(path.dirname(md), bundle).split(path.sep).join("/");
 if (rel === "") rel = ".";
-const relink = (p) => /^([a-z][a-z0-9+.-]*:|\/|#)/i.test(p) ? p : rel + "/" + p;
+const relink = (p, prefix = rel) => /^([a-z][a-z0-9+.-]*:|\/|#)/i.test(p) ? p : prefix + "/" + p;
+// frame_url is already inside a JSON string. Escape only the new path prefix.
+const jsonRel = JSON.stringify(rel).slice(1, -1);
 const out = arec
   .replace(/\]\(([^)\s]+)\)/g, (m, p) => "](" + relink(p) + ")")
-  .replace(/("frame_url":\s*")([^"]+)(")/g, (m, a, p, b) => a + relink(p) + b);
+  .replace(/("frame_url":\s*")([^"]+)(")/g, (m, a, p, b) => a + relink(p, jsonRel) + b);
 fs.writeFileSync(md, out);
 
 const frames = fs.existsSync(path.join(bundle, "frames")) ? fs.readdirSync(path.join(bundle, "frames")).filter((f) => /\.(jpe?g|png|webp)$/i.test(f)).length : 0;

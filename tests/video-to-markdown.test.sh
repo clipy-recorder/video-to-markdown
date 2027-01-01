@@ -86,6 +86,21 @@ N="$WORK/n"
 run "$N" -- "$D/My Demo (take 2).mp4" -o notes/demo.md --output assets/videos/demo
 check "--output puts the bundle elsewhere, links follow" '[ -f "$N/assets/videos/demo/recording.arec" ] && grep -qF "](../assets/videos/demo/frames/000000006000.jpg)" "$N/notes/demo.md"'
 
+# Read the embedded JSON as a consumer would, then follow its path from the Markdown file.
+frame_resolves() {
+  node -e '
+    const fs = require("fs"), path = require("path");
+    const md = process.argv[1];
+    const block = fs.readFileSync(md, "utf8").split("```json")[1].split("```")[0];
+    const frame = JSON.parse(block)[0].frame_url;
+    if (!fs.existsSync(path.resolve(path.dirname(md), frame))) process.exit(1);
+  ' "$1"
+}
+run "$N" -- "$D/My Demo (take 2).mp4" -o notes/quoted.md --output 'assets/"demo"'
+check "frame_url survives quotes in the bundle path" '[ "$CODE" -eq 0 ] && frame_resolves "$N/notes/quoted.md"'
+run "$N" -- "$D/My Demo (take 2).mp4" -o 'review\notes.md'
+check "frame_url preserves a literal backslash in the bundle path" '[ "$CODE" -eq 0 ] && frame_resolves "$N/review\notes.md"'
+
 run "$N" CLIPY_CLI_VERSION=0.21.0 -- "$D/demo.vtt" -o v.md --language de
 check "CLIPY_CLI_VERSION pins the CLI" 'grep -q "^npx -y @clipy/cli@0.21.0 context import" "$CALLS"'
 check "file --language becomes CLIPY_TRANSCRIBE_LANGUAGE" 'grep -qx "env CLIPY_TRANSCRIBE_LANGUAGE=de" "$CALLS" && ! grep -q -- "--language" "$CALLS"'
